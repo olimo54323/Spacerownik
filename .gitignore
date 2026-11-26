@@ -1,0 +1,46 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+build/
+dist/
+
+# Narzędzia: testy, lint, pokrycie
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Konfiguracja lokalna i sekrety
+.env
+.env.*
+!.env.example
+
+# IDE
+.idea/
+.vscode/
+
+# Claude Code: zasady prywatne, worktree, ustawienia lokalne
+CLAUDE.local.md
+.claude/worktrees/
+.claude/settings.local.json
+
+# Dane pobierane i pośrednie (próbka w data/sample/ jest w repozytorium)
+data/cache/
+data/raw/
+
+# Dokumentacja zbudowana przez MkDocs
+site/
+
+# Frontend
+node_modules/
+
+# System
+Thumbs.db
+desktop.ini
+.DS_Store
+
+CLAUDE.md
