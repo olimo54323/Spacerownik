@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "spacerownik"
+version = "0.1.0"
+description = "Interaktywny model 3D miasta: działki, budynki i strefy planu ogólnego z danych publicznych"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.14"
+dependencies = [
+    "fastapi>=0.165",
+    "uvicorn>=0.54",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=9.2",
+    "httpx2>=2.16",
+    "ruff>=0.17",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 120
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B"]

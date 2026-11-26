@@ -1,0 +1,50 @@
+# Lint i testy przy każdym pushu i pull requeście do main.
+# Linux, bo na nim działa obraz Dockera aplikacji; testy nie pobierają danych z sieci.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint-test:
+    name: Lint i testy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - name: Instalacja zależności
+        run: pip install -e ".[dev]"
+
+      - name: Lint (ruff)
+        run: ruff check .
+
+      - name: Formatowanie (ruff)
+        run: ruff format --check .
+
+      - name: Testy
+        run: pytest --junitxml=test-results/junit.xml
+
+      - name: Wyniki testów
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wyniki-testow
+          path: test-results
+          if-no-files-found: ignore
