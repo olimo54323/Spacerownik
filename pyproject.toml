@@ -18,12 +18,13 @@ dependencies = [
     "pyproj>=3.8",
     "lxml>=6.1",
     "shapely>=2.2",
+    # Klient WFS (asynchroniczny); używany też przez TestClient FastAPI w testach
+    "httpx2>=2.16",
 ]
 
 [project.optional-dependencies]
 dev = [
     "pytest>=9.2",
-    "httpx2>=2.16",
     "ruff>=0.17",
 ]
 # Zensical w wersji 0.x może zmieniać konfigurację między wersjami podrzędnymi, stąd górna granica
