@@ -1,10 +1,10 @@
 """Testy normalizacji geometrii i wspólnej drogi geometrii ze źródła do EPSG:2180."""
 
 import pytest
-from shapely import MultiPolygon, Polygon, box
+from shapely import MultiPolygon, Point, Polygon, box
 
 from spacerownik.importers.crs import AxisOrder
-from spacerownik.importers.geometry import GeometryStatus, map_geometry, normalize
+from spacerownik.importers.geometry import GeometryStatus, map_geometry, map_point, normalize
 from spacerownik.importers.gml_geometry import SourceGeometry
 
 
@@ -99,3 +99,41 @@ def test_missing_srs_name_rejects_geometry():
 
     assert result.status is GeometryStatus.REJECTED
     assert "srsName" in result.reason
+
+
+# --- punkty (adresy EMUiA) ---
+
+
+def test_point_north_east_is_swapped():
+    # Punkt adresowy jak w WFS EMUiA: gml:pos "324683.461 507749.858" – najpierw północ
+    source = SourceGeometry(Point(324683.461, 507749.858), "urn:ogc:def:crs:EPSG::2180", arc_count=0)
+
+    result = map_point(source, AxisOrder.NORTH_EAST)
+
+    assert result.status is GeometryStatus.VALID
+    assert (result.geometry.x, result.geometry.y) == pytest.approx((507749.858, 324683.461))
+    assert result.reason is None
+
+
+def test_point_in_epsg2177_lands_in_czestochowa():
+    source = SourceGeometry(Point(5628771.75, 6578263.8), "urn:ogc:def:crs:EPSG::2177", arc_count=0)
+
+    result = map_point(source, AxisOrder.NORTH_EAST)
+
+    assert 500_000 < result.geometry.x < 516_500
+    assert 318_000 < result.geometry.y < 335_500
+
+
+def test_point_without_srs_name_is_rejected():
+    result = map_point(SourceGeometry(Point(1, 2), None, arc_count=0), AxisOrder.EAST_NORTH)
+
+    assert result.status is GeometryStatus.REJECTED
+    assert result.geometry is None
+    assert "srsName" in result.reason
+
+
+def test_map_point_rejects_surface():
+    result = map_point(SourceGeometry(box(0, 0, 1, 1), "EPSG:2180", arc_count=0), AxisOrder.EAST_NORTH)
+
+    assert result.status is GeometryStatus.REJECTED
+    assert "Oczekiwano punktu" in result.reason

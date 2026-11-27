@@ -2,14 +2,16 @@
 
 Przeniesienie `GeometryNormalizer` i `GeometryMapping` z GeoBench. Błąd układu lub geometrii nie przerywa importu:
 odrzucana jest tylko geometria obiektu (w bazie NULL), a powód trafia do raportu importu.
+Punkty (adresy EMUiA) przechodzą tę samą drogę układu i przeliczenia, bez naprawy (`map_point`).
 """
 
+import math
 from dataclasses import dataclass
 from enum import Enum
 
 import shapely
 from pyproj.exceptions import CRSError
-from shapely import GeometryCollection, MultiPolygon, Polygon
+from shapely import GeometryCollection, MultiPolygon, Point, Polygon
 from shapely.geometry.base import BaseGeometry
 
 from spacerownik.importers.crs import AxisOrder, parse_srs_name, to_epsg2180
@@ -41,6 +43,15 @@ class MappedGeometry:
     status: GeometryStatus
     reason: str | None
     arc_count: int
+
+
+@dataclass(frozen=True)
+class MappedPoint:
+    """Punkt gotowy do zapisu w bazie: Point w EPSG:2180 albo None z powodem odrzucenia."""
+
+    geometry: Point | None
+    status: GeometryStatus
+    reason: str | None
 
 
 def normalize(geometry: BaseGeometry | None) -> NormalizedGeometry:
@@ -76,21 +87,41 @@ def map_geometry(source: SourceGeometry, axis_order: AxisOrder) -> MappedGeometr
 
     `axis_order` to zadeklarowana kolejność osi źródła (patrz `crs.AxisOrder`).
     """
-    if source.srs_name is None:
-        return MappedGeometry(None, GeometryStatus.REJECTED, "Geometria nie ma atrybutu srsName.", source.arc_count)
     try:
-        epsg = parse_srs_name(source.srs_name)
-        # interleaved=False: funkcja dostaje osobno tablice pierwszych i drugich współrzędnych wszystkich punktów
-        transformed = shapely.transform(
-            source.geometry,
-            lambda first, second: to_epsg2180(first, second, epsg, axis_order),
-            interleaved=False,
-        )
+        transformed = _transform(source, axis_order)
     except (ValueError, CRSError) as error:
         return MappedGeometry(None, GeometryStatus.REJECTED, str(error), source.arc_count)
 
     normalized = normalize(transformed)
     return MappedGeometry(normalized.geometry, normalized.status, normalized.reason, source.arc_count)
+
+
+def map_point(source: SourceGeometry, axis_order: AxisOrder) -> MappedPoint:
+    """Punkt z parsera GML przeliczony do EPSG:2180; punkt nie wymaga naprawy, tylko skończonych współrzędnych."""
+    if not isinstance(source.geometry, Point):
+        kind = source.geometry.geom_type
+        return MappedPoint(None, GeometryStatus.REJECTED, f"Oczekiwano punktu, a geometria to {kind}.")
+    try:
+        transformed = _transform(source, axis_order)
+    except (ValueError, CRSError) as error:
+        return MappedPoint(None, GeometryStatus.REJECTED, str(error))
+    # Przeliczenie poza zakresem układu daje nieskończoność zamiast błędu
+    if not all(math.isfinite(value) for value in (transformed.x, transformed.y)):
+        return MappedPoint(None, GeometryStatus.REJECTED, "Punkt poza zakresem układu współrzędnych.")
+    return MappedPoint(transformed, GeometryStatus.VALID, None)
+
+
+def _transform(source: SourceGeometry, axis_order: AxisOrder) -> BaseGeometry:
+    """Geometria w EPSG:2180 (wschód, północ); ValueError lub CRSError przy braku lub błędzie układu."""
+    if source.srs_name is None:
+        raise ValueError("Geometria nie ma atrybutu srsName.")
+    epsg = parse_srs_name(source.srs_name)
+    # interleaved=False: funkcja dostaje osobno tablice pierwszych i drugich współrzędnych wszystkich punktów
+    return shapely.transform(
+        source.geometry,
+        lambda first, second: to_epsg2180(first, second, epsg, axis_order),
+        interleaved=False,
+    )
 
 
 def _to_multipolygon(geometry: BaseGeometry) -> MultiPolygon | None:

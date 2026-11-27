@@ -1,8 +1,9 @@
-"""Zamiana geometrii powierzchniowej GML na geometrię shapely.
+"""Zamiana geometrii powierzchniowej i punktowej GML na geometrię shapely.
 
 Współrzędne zostają w kolejności i układzie z pliku (bez SRID); kolejność osi i przeliczenie do EPSG:2180
 obsługuje moduł `crs`. Obsługiwane: Polygon, Surface (PolygonPatch), MultiSurface, CompositeSurface,
-MultiPolygon (GML 2), pierścienie LinearRing oraz Ring z segmentami LineStringSegment, Arc, ArcString i Circle.
+MultiPolygon (GML 2), pierścienie LinearRing oraz Ring z segmentami LineStringSegment, Arc, ArcString i Circle,
+a także Point i MultiPoint z jednym punktem (punkty adresowe EMUiA).
 Przeniesienie `GmlGeometryParser` z GeoBench.
 """
 
@@ -10,6 +11,7 @@ from dataclasses import dataclass
 
 from lxml import etree
 from shapely import MultiPolygon, Polygon
+from shapely import Point as PointGeometry
 
 from spacerownik.importers.arcs import Point, linearize_arc, linearize_circle
 
@@ -18,11 +20,11 @@ GML_NAMESPACE_PREFIX = "http://www.opengis.net/gml"
 
 SURFACE_TYPES = frozenset({"Polygon", "Surface", "MultiSurface", "CompositeSurface", "MultiPolygon"})
 
-# Typy rozpoznawane jako geometria, żeby nie trafiły do atrybutów obiektu; parse_surface ich nie obsługuje
+POINT_TYPES = frozenset({"Point", "MultiPoint"})
+
+# Typy rozpoznawane jako geometria, żeby nie trafiły do atrybutów obiektu; parser ich nie obsługuje
 OTHER_GEOMETRY_TYPES = frozenset(
     {
-        "Point",
-        "MultiPoint",
         "LineString",
         "MultiLineString",
         "Curve",
@@ -32,14 +34,14 @@ OTHER_GEOMETRY_TYPES = frozenset(
     }
 )
 
-GEOMETRY_TYPES = SURFACE_TYPES | OTHER_GEOMETRY_TYPES
+GEOMETRY_TYPES = SURFACE_TYPES | POINT_TYPES | OTHER_GEOMETRY_TYPES
 
 
 @dataclass(frozen=True)
 class SourceGeometry:
     """Geometria odczytana z GML: współrzędne z pliku, srsName z elementu i liczba wyprostowanych łuków."""
 
-    geometry: Polygon | MultiPolygon
+    geometry: Polygon | MultiPolygon | PointGeometry
     srs_name: str | None
     arc_count: int
 
@@ -61,13 +63,48 @@ def is_geometry_element(element: etree._Element) -> bool:
     return is_gml_namespace(qname.namespace) and qname.localname in GEOMETRY_TYPES
 
 
+def parse_geometry(element: etree._Element) -> SourceGeometry:
+    """Geometria punktowa albo powierzchniowa, zależnie od typu elementu GML."""
+    if _local_name(element) in POINT_TYPES:
+        return parse_point(element)
+    return parse_surface(element)
+
+
 def parse_surface(element: etree._Element) -> SourceGeometry:
     """Geometria powierzchniowa z elementu GML; ValueError dla nieobsługiwanej lub uszkodzonej geometrii."""
     state = _ParseState()
     geometry = _parse_surface(element, state)
+    return SourceGeometry(geometry, _srs_name(element), state.arc_count)
+
+
+def parse_point(element: etree._Element) -> SourceGeometry:
+    """Punkt z elementu Point albo MultiPoint z jednym punktem; ValueError dla innych lub uszkodzonych."""
+    name = _local_name(element)
+    if name == "Point":
+        point = _parse_point(element)
+    elif name == "MultiPoint":
+        members = _members(element, "pointMember", "pointMembers")
+        # Kolumna w bazie to Point: kilku punktów nie da się zapisać bez utraty danych
+        if len(members) != 1:
+            raise ValueError(f"MultiPoint ma {len(members)} punktów; obsługiwany jest dokładnie jeden.")
+        point = _parse_point(members[0])
+    else:
+        raise ValueError(f"Nieobsługiwany typ geometrii punktowej GML: {name}.")
+    return SourceGeometry(PointGeometry(point), _srs_name(element), 0)
+
+
+def _srs_name(element: etree._Element) -> str | None:
     # srsName stoi zwykle na elemencie geometrii, ale może też na elemencie zagnieżdżonym
-    srs_name = next((e.get("srsName") for e in element.iter(etree.Element) if e.get("srsName") is not None), None)
-    return SourceGeometry(geometry, srs_name, state.arc_count)
+    return next((e.get("srsName") for e in element.iter(etree.Element) if e.get("srsName") is not None), None)
+
+
+def _parse_point(element: etree._Element) -> Point:
+    if _local_name(element) != "Point":
+        raise ValueError(f"Nieobsługiwany element punktu GML: {_local_name(element)}.")
+    points = _read_coordinates(element)
+    if len(points) != 1:
+        raise ValueError(f"Punkt ma {len(points)} par współrzędnych zamiast jednej.")
+    return points[0]
 
 
 def _parse_surface(element: etree._Element, state: _ParseState) -> Polygon | MultiPolygon:

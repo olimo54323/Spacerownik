@@ -12,7 +12,7 @@ from typing import BinaryIO
 
 from lxml import etree
 
-from spacerownik.importers.gml_geometry import SourceGeometry, is_geometry_element, is_gml_namespace, parse_surface
+from spacerownik.importers.gml_geometry import SourceGeometry, is_geometry_element, is_gml_namespace, parse_geometry
 
 WFS_NAMESPACE_PREFIX = "http://www.opengis.net/wfs"
 _XLINK_HREF = "{http://www.w3.org/1999/xlink}href"
@@ -110,7 +110,7 @@ def _read_property(element: etree._Element, record: FeatureRecord) -> None:
     geometry_element = next((child for child in children if is_geometry_element(child)), None)
     if geometry_element is not None:
         try:
-            record.geometries[qname.localname] = parse_surface(geometry_element)
+            record.geometries[qname.localname] = parse_geometry(geometry_element)
         except ValueError as error:
             # Błąd jednej geometrii nie przerywa odczytu; importer odrzuci tylko tę geometrię
             record.geometry_errors[qname.localname] = str(error)

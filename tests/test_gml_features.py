@@ -114,7 +114,7 @@ def test_document_with_bom_is_read():
 def test_unsupported_geometry_is_reported_and_reading_continues():
     document = WFS_RESPONSE.replace(
         f"<gmgml:geom>{POLYGON}</gmgml:geom>",
-        '<gmgml:geom><gml:Point srsName="urn:ogc:def:crs:EPSG::2180"><gml:pos>0 0</gml:pos></gml:Point></gmgml:geom>',
+        "<gmgml:geom><gml:LineString><gml:posList>0 0 10 10</gml:posList></gml:LineString></gmgml:geom>",
         1,
     )
 
@@ -122,8 +122,24 @@ def test_unsupported_geometry_is_reported_and_reading_continues():
 
     assert len(records) == 2
     assert records[0].geometry("geom") is None
-    assert "Point" in records[0].geometry_error("geom")
+    assert "LineString" in records[0].geometry_error("geom")
     assert records[1].geometry("geom") is not None
+
+
+def test_point_geometry_is_read():
+    # Punkt adresowy w stylu usługi EMUiA (pole geom_spa)
+    document = WFS_RESPONSE.replace(
+        f"<gmgml:geom>{POLYGON}</gmgml:geom>",
+        '<gmgml:geom_spa><gml:Point srsName="urn:ogc:def:crs:EPSG::2180">'
+        "<gml:pos>324683.46 507749.86</gml:pos></gml:Point></gmgml:geom_spa>",
+        1,
+    )
+
+    geometry = _read(document)[0].geometry("geom_spa")
+
+    assert geometry.geometry.geom_type == "Point"
+    assert (geometry.geometry.x, geometry.geometry.y) == (324683.46, 507749.86)
+    assert geometry.srs_name == "urn:ogc:def:crs:EPSG::2180"
 
 
 def test_features_are_read_from_file(tmp_path):

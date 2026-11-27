@@ -4,9 +4,9 @@ import math
 
 import pytest
 from lxml import etree
-from shapely import MultiPolygon, Polygon
+from shapely import MultiPolygon, Point, Polygon
 
-from spacerownik.importers.gml_geometry import is_geometry_element, parse_surface
+from spacerownik.importers.gml_geometry import is_geometry_element, parse_geometry, parse_point, parse_surface
 
 GML32 = 'xmlns:gml="http://www.opengis.net/gml/3.2"'
 GML2 = 'xmlns:gml="http://www.opengis.net/gml"'
@@ -158,3 +158,69 @@ def test_geometry_element_is_recognized_in_gml_namespaces_only():
     assert is_geometry_element(etree.fromstring(_polygon(SQUARE)))
     assert is_geometry_element(etree.fromstring(f"<gml:Point {GML2}/>"))
     assert not is_geometry_element(etree.fromstring('<app:Polygon xmlns:app="urn:inny"/>'))
+
+
+# --- punkty (adresy EMUiA) ---
+
+
+def test_point_keeps_file_coordinates_and_srs_name():
+    fragment = (
+        f'<gml:Point {GML32} srsName="urn:ogc:def:crs:EPSG::2180"><gml:pos>324683.46 507749.86</gml:pos></gml:Point>'
+    )
+
+    result = parse_geometry(etree.fromstring(fragment))
+
+    assert isinstance(result.geometry, Point)
+    assert (result.geometry.x, result.geometry.y) == (324683.46, 507749.86)
+    assert result.srs_name == "urn:ogc:def:crs:EPSG::2180"
+    assert result.arc_count == 0
+
+
+def test_point_3d_and_gml2_coordinates():
+    fragment_3d = f'<gml:Point {GML32} srsDimension="3"><gml:pos>1 2 3</gml:pos></gml:Point>'
+    fragment_gml2 = f"<gml:Point {GML2}><gml:coordinates>1,2</gml:coordinates></gml:Point>"
+
+    point_3d = parse_point(etree.fromstring(fragment_3d))
+    point_gml2 = parse_point(etree.fromstring(fragment_gml2))
+
+    assert (point_3d.geometry.x, point_3d.geometry.y) == (1.0, 2.0)
+    assert (point_gml2.geometry.x, point_gml2.geometry.y) == (1.0, 2.0)
+
+
+def test_multipoint_with_single_point_becomes_point():
+    fragment = (
+        f'<gml:MultiPoint {GML32} srsName="urn:ogc:def:crs:EPSG::2180"><gml:pointMember>'
+        "<gml:Point><gml:pos>1 2</gml:pos></gml:Point></gml:pointMember></gml:MultiPoint>"
+    )
+
+    result = parse_point(etree.fromstring(fragment))
+
+    assert isinstance(result.geometry, Point)
+    assert result.srs_name == "urn:ogc:def:crs:EPSG::2180"
+
+
+def test_multipoint_with_several_points_is_rejected():
+    fragment = (
+        f"<gml:MultiPoint {GML32}><gml:pointMembers>"
+        "<gml:Point><gml:pos>1 2</gml:pos></gml:Point><gml:Point><gml:pos>3 4</gml:pos></gml:Point>"
+        "</gml:pointMembers></gml:MultiPoint>"
+    )
+
+    with pytest.raises(ValueError, match="MultiPoint ma 2 punktów"):
+        parse_point(etree.fromstring(fragment))
+
+
+@pytest.mark.parametrize(
+    "fragment",
+    [
+        f"<gml:Point {GML32}><gml:pos></gml:pos></gml:Point>",
+        f"<gml:Point {GML32}><gml:posList>1 2 3 4</gml:posList></gml:Point>",
+    ],
+)
+def test_point_without_exactly_one_position_is_rejected(fragment):
+    with pytest.raises(ValueError, match="par współrzędnych"):
+        parse_point(etree.fromstring(fragment))
+
+
+def test_parse_geometry_dispatches_surfaces_to_surface_parser():
+    assert isinstance(parse_geometry(etree.fromstring(_polygon(SQUARE))).geometry, MultiPolygon | Polygon)
