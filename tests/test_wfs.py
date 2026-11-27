@@ -9,11 +9,11 @@ import pytest
 from lxml import etree
 
 from spacerownik.importers.crs import AxisOrder
-from spacerownik.importers.sources import EgibTarget, WfsLayer, WfsSource
+from spacerownik.importers.sources import WfsLayer, WfsSource, WfsTarget
 from spacerownik.importers.wfs import WfsClient, WfsError, build_get_feature_url, validate_page
 from spacerownik.importers.wfs_cache import CacheIncompleteError, WfsCache, WfsManifest, download_layer
 
-LAYER = WfsLayer(name="dzialki", type_name="ns:dzialki", target=EgibTarget.DZIALKA, sort_by="ID_DZIALKI")
+LAYER = WfsLayer(name="dzialki", type_name="ns:dzialki", target=WfsTarget.DZIALKA, sort_by="ID_DZIALKI")
 SOURCE = WfsSource(
     name="test",
     url="https://example.com/wfs",

@@ -20,11 +20,15 @@ class SourcesError(ValueError):
     """Brak pliku źródeł albo błędna konfiguracja; komunikat wskazuje plik i pole."""
 
 
-class EgibTarget(Enum):
+class WfsTarget(Enum):
     """Tabela, do której trafiają obiekty warstwy WFS."""
 
+    # WFS EGiB: tabele zgodne z GeoBench
     DZIALKA = "dzialka"
     BUDYNEK = "budynek"
+    # WFS EMUiA: tabele własne w schemacie spacerownik
+    ADRES_PUNKT = "adres_punkt"
+    MIEJSCOWOSC = "miejscowosc"
 
 
 class _Config(BaseModel):
@@ -39,7 +43,7 @@ class WfsLayer(_Config):
     title: str | None = None
     # Nazwa typu z prefiksem przestrzeni nazw, np. "gmgml:dzialki"
     type_name: str = Field(min_length=1)
-    target: EgibTarget
+    target: WfsTarget
     # Wymagane: bez stałej kolejności stronicowanie STARTINDEX może gubić lub powtarzać obiekty
     sort_by: str = Field(min_length=1)
 

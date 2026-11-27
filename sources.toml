@@ -32,6 +32,35 @@ type_name = "gmgml:budynki"
 target = "budynek"
 sort_by = "ID_BUDYNKU"
 
+# Usługa WFS EMUiA gminy Częstochowa: punkty adresowe do wyszukiwania po adresie
+[[wfs]]
+name = "emuia-2464011"
+title = "Gmina 2464011 (m. Częstochowa), WFS EMUiA"
+url = "https://geoportal.czestochowa.pl/wfs2464011_emuia/Service.svc/get"
+version = "2.0.0"
+# Domyślnym układem usługi jest EPSG:2177; żądamy 2180, jak dla EGiB
+srs_name = "urn:ogc:def:crs:EPSG::2180"
+# Sprawdzone na danych: gml:pos "324683.46 507749.86" – najpierw północ
+axis_order = "north_east"
+page_size = 5000
+max_parallel_requests = 2
+namespaces = "xmlns(gmgml,http://www.intergraph.com/geomedia/gml)"
+
+[[wfs.layers]]
+name = "punkty_adresowe"
+title = "Punkty adresowe"
+type_name = "gmgml:punkty_adresowe"
+target = "adres_punkt"
+sort_by = "ID_IIP"
+
+# Nazwa miejscowości do wyświetlania: w punktach adresowych jest literówka "Cęstochowa", tu nazwa poprawna
+[[wfs.layers]]
+name = "miejscowosci"
+title = "Miejscowości"
+type_name = "gmgml:miejscowosci"
+target = "miejscowosc"
+sort_by = "ID_MIEJSCOWOSCI"
+
 # Plik planu ogólnego gminy (GML, schemat APP 2.0); ścieżkę pliku podaje się przy imporcie
 [plan]
 # srsName http://www.opengis.net/def/crs/EPSG/0/2177, sprawdzone na danych: najpierw północ (ok. 5,63 mln)

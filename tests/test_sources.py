@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from spacerownik.importers.crs import AxisOrder
-from spacerownik.importers.sources import EgibTarget, SourcesError, load_sources
+from spacerownik.importers.sources import SourcesError, WfsTarget, load_sources
 
 REPOSITORY_SOURCES = Path(__file__).parents[1] / "sources.toml"
 
@@ -43,11 +43,23 @@ def test_repository_sources_describe_czestochowa():
     assert source.page_size == 5000
     assert source.max_parallel_requests == 2
     assert [(layer.name, layer.target, layer.sort_by) for layer in source.layers] == [
-        ("dzialki", EgibTarget.DZIALKA, "ID_DZIALKI"),
-        ("budynki", EgibTarget.BUDYNEK, "ID_BUDYNKU"),
+        ("dzialki", WfsTarget.DZIALKA, "ID_DZIALKI"),
+        ("budynki", WfsTarget.BUDYNEK, "ID_BUDYNKU"),
     ]
     assert sources.plan is not None
     assert sources.plan.axis_order is AxisOrder.NORTH_EAST
+
+
+def test_repository_sources_describe_czestochowa_addresses():
+    source = load_sources(REPOSITORY_SOURCES).wfs_source("emuia-2464011")
+
+    assert source.axis_order is AxisOrder.NORTH_EAST
+    assert source.srs_name == "urn:ogc:def:crs:EPSG::2180"
+    assert [(layer.name, layer.target, layer.sort_by) for layer in source.layers] == [
+        ("punkty_adresowe", WfsTarget.ADRES_PUNKT, "ID_IIP"),
+        ("miejscowosci", WfsTarget.MIEJSCOWOSC, "ID_MIEJSCOWOSCI"),
+    ]
+    assert source.layer("punkty_adresowe").local_type_name == "punkty_adresowe"
 
 
 def test_minimal_source_gets_defaults(tmp_path):
