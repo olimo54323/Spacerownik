@@ -1,0 +1,23 @@
+# Pliki pomijane przy budowaniu obrazu (kontekst `docker build`)
+
+# Sekrety: hasło do bazy nie może trafić do obrazu
+.env
+.env.*
+
+# Środowisko i narzędzia lokalne
+.venv/
+.git/
+.github/
+.idea/
+.vscode/
+.claude/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# Niepotrzebne do działania aplikacji
+tests/
+docs/
+data/

@@ -1,6 +1,24 @@
-# Usługi Spacerownika. Na razie tylko baza PostGIS; aplikacja dojdzie razem z Dockerfile.
+# Usługi Spacerownika: aplikacja (FastAPI) i baza PostGIS.
 services:
+  app:
+    container_name: spacerownik-app
+    build: .
+    environment:
+      # Wewnątrz sieci Dockera baza to host "db" na porcie 5432 (5434 jest tylko na komputerze)
+      POSTGRES_HOST: db
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB:-spacerownik}
+      POSTGRES_USER: ${POSTGRES_USER:-spacerownik}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Ustaw POSTGRES_PASSWORD w pliku .env}
+    ports:
+      - "${APP_PORT:-8000}:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+
   db:
+    container_name: spacerownik-db
     image: postgis/postgis:18-3.7
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-spacerownik}
