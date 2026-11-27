@@ -12,8 +12,9 @@ import pytest
 
 from spacerownik.config import get_settings
 from spacerownik.importers.crs import AxisOrder
-from spacerownik.importers.geometry import GeometryStatus, map_geometry
+from spacerownik.importers.geometry import GeometryStatus, map_geometry, map_record_point
 from spacerownik.importers.gml_features import read_features
+from spacerownik.importers.sources import load_sources
 
 DATA = Path(__file__).parent / "data"
 
@@ -98,6 +99,18 @@ def test_plan_geometries_are_converted_from_epsg2177():
     # Kwadrat 100 × 100 m; różnica skali PL-2000 i PL-1992 zmienia pole o ułamki procenta
     assert zone_geometry.area == pytest.approx(10_000.0, rel=0.002)
     assert act_geometry.contains(zone_geometry)
+
+
+def test_address_points_lie_in_czestochowa_and_inside_their_building():
+    # Kolejność osi EMUiA brana z sources.toml: test sprawdza deklarację, z której korzysta import
+    axis_order = load_sources(Path(__file__).parents[1] / "sources.toml").wfs_source("emuia-2464011").axis_order
+    records = list(read_features(DATA / "wfs_punkty_adresowe.gml"))
+    points = [map_record_point(record, "geom_spa", axis_order).geometry for record in records]
+    building = map_geometry(next(read_features(DATA / "wfs_budynki.gml")).geometry("geom"), EGIB_AXIS_ORDER).geometry
+
+    assert all(_in_czestochowa(point) for point in points)
+    # Punkt 1 próbki leży w obrysie budynku 1 – adres i budynek z dwóch usług trafiają w to samo miejsce
+    assert building.contains(points[0])
 
 
 def test_swapped_axis_order_puts_parcels_outside_czestochowa():

@@ -15,6 +15,7 @@ from shapely import GeometryCollection, MultiPolygon, Point, Polygon
 from shapely.geometry.base import BaseGeometry
 
 from spacerownik.importers.crs import AxisOrder, parse_srs_name, to_epsg2180
+from spacerownik.importers.gml_features import FeatureRecord
 from spacerownik.importers.gml_geometry import SourceGeometry
 
 
@@ -109,6 +110,24 @@ def map_point(source: SourceGeometry, axis_order: AxisOrder) -> MappedPoint:
     if not all(math.isfinite(value) for value in (transformed.x, transformed.y)):
         return MappedPoint(None, GeometryStatus.REJECTED, "Punkt poza zakresem układu współrzędnych.")
     return MappedPoint(transformed, GeometryStatus.VALID, None)
+
+
+def map_record_geometry(record: FeatureRecord, name: str, axis_order: AxisOrder) -> MappedGeometry:
+    """Geometria powierzchniowa z pola obiektu; brak pola albo błąd jego odczytu daje geometrię odrzuconą z powodem."""
+    source = record.geometry(name)
+    if source is None:
+        reason = record.geometry_error(name) or "Brak geometrii."
+        return MappedGeometry(None, GeometryStatus.REJECTED, reason, 0)
+    return map_geometry(source, axis_order)
+
+
+def map_record_point(record: FeatureRecord, name: str, axis_order: AxisOrder) -> MappedPoint:
+    """Punkt z pola obiektu; brak pola albo błąd jego odczytu daje punkt odrzucony z powodem."""
+    source = record.geometry(name)
+    if source is None:
+        reason = record.geometry_error(name) or "Brak geometrii."
+        return MappedPoint(None, GeometryStatus.REJECTED, reason)
+    return map_point(source, axis_order)
 
 
 def _transform(source: SourceGeometry, axis_order: AxisOrder) -> BaseGeometry:
