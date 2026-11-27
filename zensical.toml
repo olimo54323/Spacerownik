@@ -18,6 +18,7 @@ dev_addr = "localhost:8001"
 nav = [
   { "Start" = "index.md" },
   { "Instrukcja programisty" = "developer.md" },
+  { "Import danych" = "import.md" },
   { "Instrukcja użytkownika" = "user-guide.md" },
   { "Opis API" = "api.md" },
   { "Referencja API" = "reference.md" },

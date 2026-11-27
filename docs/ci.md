@@ -28,10 +28,14 @@ jest powtarzalny i nie obciąża cudzych serwerów.
 Uruchamiane po udanym `lint-test`:
 
 1. Plik `.env` z hasłem testowym.
-2. `docker compose up -d --build --wait` – obraz aplikacji z `Dockerfile` i baza, z oczekiwaniem na healthcheck.
-3. `pytest -m e2e -v` z `SPACEROWNIK_E2E_URL=http://localhost:8000`: `/api/health` (z oczekiwaniem na start),
-   `/openapi.json` i `/docs`.
-4. Przy błędzie logi kontenerów, na końcu zawsze `docker compose down -v`.
+2. `mkdir -p data` – katalog podmontowany w kontenerze aplikacji; utworzony przez Dockera należałby do roota
+   i test nie mógłby zapisać w nim próbek.
+3. `docker compose up -d --build --wait` – obraz aplikacji z `Dockerfile` i baza, z oczekiwaniem na healthcheck.
+4. `pytest -m e2e -v` z `SPACEROWNIK_E2E_URL=http://localhost:8000` i `SPACEROWNIK_E2E_IMPORT=1`:
+    - aplikacja: `/api/health` (z oczekiwaniem na start), `/openapi.json` i `/docs`;
+    - import: `spacerownik-import` w kontenerze (`docker compose exec`) – konfiguracja źródeł w obrazie, import
+      próbek WFS z podmontowanego cache, import planu, kod wyjścia 1 przy braku cache; wynik sprawdzany w bazie.
+5. Przy błędzie logi kontenerów, na końcu zawsze `docker compose down -v`.
 
 ## Dokumentacja (`docs.yml`)
 

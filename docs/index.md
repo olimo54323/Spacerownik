@@ -14,10 +14,12 @@ Kod źródłowy: [github.com/olimo54323/Spacerownik](https://github.com/olimo543
 ## Dokumentacja
 
 - [Instrukcja programisty](developer.md) – wymagania, konfiguracja, Docker, środowisko Pythona, testy, lint.
+- [Import danych](import.md) – pobieranie WFS do cache, import do bazy i planu ogólnego, raport, kontrola wyników.
 - [Instrukcja użytkownika](user-guide.md) – korzystanie z aplikacji w przeglądarce.
 - [Opis API](api.md) – endpointy HTTP, kody odpowiedzi, plik OpenAPI.
 - [Referencja API](reference.md) – moduły, klasy i funkcje pakietu `spacerownik` generowane z docstringów.
 - [Architektura bazy danych](database.md) – tabele zgodne z GeoBench, klucze, indeksy, układ współrzędnych.
-- [Źródła danych](data-sources.md) – WFS EGiB, plan ogólny, CityGML GUGiK, kolejność osi, dane testowe.
+- [Źródła danych](data-sources.md) – WFS EGiB i EMUiA, plan ogólny, CityGML GUGiK, kolejność osi, dane testowe,
+  `sources.toml`.
 - [Biblioteki open source](open-source.md) – wykorzystane biblioteki, narzędzia i licencje.
 - [CI/CD](ci.md) – GitHub Actions, publikacja dokumentacji.

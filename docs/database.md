@@ -14,6 +14,7 @@ wykonywany przy pierwszym starcie kontenera bazy z pustym wolumenem.
 |---|---|---|---|
 | Ewidencja (EGiB) | `dzialka`, `budynek` | `public` | usługa WFS EGiB powiatu 2464 |
 | Plan ogólny gminy | `akt_planowania`, `strefa_planistyczna`, `regulacja` | `public` | plik GML, schemat APP 2.0 |
+| Adresy (EMUiA) | `adres_punkt`, `miejscowosc` | `spacerownik` | usługa WFS EMUiA gminy 2464011 |
 | Własne tabele Spacerownika | (wysokości budynków, dane OSM – w przygotowaniu) | `spacerownik` | CityGML GUGiK, OSM |
 
 Tabele zgodne z GeoBench są zawsze w `public` (skrypt ustawia `SET search_path TO public`), a własne tabele
@@ -52,14 +53,30 @@ erDiagram
         string oznaczenie UK
         geometry geom
     }
+    adres_punkt {
+        uuid id_iip PK
+        string id_miejscowosci
+        string numer_porzadkowy
+        geometry geom
+    }
+    miejscowosc {
+        string id_miejscowosci PK
+        string nazwa_miejscowosci
+        geometry geom
+    }
 ```
+
+`adres_punkt` łączy się z `miejscowosc` przez `id_miejscowosci` (kod TERYT SIMC) bez klucza obcego, żeby warstwy
+dało się importować w dowolnej kolejności, a z `budynek` przestrzennie (punkt wewnątrz obrysu).
 
 ## 2. Geometria
 
-- Typ kolumn: `geometry(MultiPolygon,2180)` – PL-1992 (EPSG:2180), kolejność współrzędnych (wschód, północ).
+- Typ kolumn: `geometry(MultiPolygon,2180)` – PL-1992 (EPSG:2180), kolejność współrzędnych (wschód, północ);
+  w tabelach adresów `geometry(Point,2180)`.
 - Każda kolumna geometrii ma ograniczenie `CHECK (ST_SRID(...) = 2180)`.
 - Importery przeliczają dane do EPSG:2180 i zapisują wyłącznie poprawne geometrie (`ST_IsValid`), zawsze jako
   `MultiPolygon`; pojedynczy poligon jest opakowywany w kolekcję. Patrz [Źródła danych](data-sources.md).
+  Obiekt EGiB, którego geometrii nie da się naprawić, jest zapisywany z `geom = NULL` (z ostrzeżeniem w raporcie).
 - Indeksy przestrzenne GiST tworzą importery po zapisie danych (jak w GeoBench), nie skrypt schematu – indeks
   budowany raz na pełnych danych jest szybszy i lepiej zbalansowany niż aktualizowany przy każdym wierszu.
 
@@ -144,6 +161,33 @@ Nakładki, które mogą obejmować fragmenty wielu stref.
 | `poczatek_wersji_obiektu` | `timestamptz` | |
 | `geom` | `geometry(MultiPolygon,2180)` | |
 
+### `spacerownik.adres_punkt` – punkty adresowe (EMUiA)
+
+| Kolumna | Typ | Uwagi |
+|---|---|---|
+| `id_iip` | `uuid` | klucz główny; identyfikator punktu w EMUiA |
+| `id_gminy` | `varchar(7)` | kod TERYT gminy |
+| `id_miejscowosci` | `varchar(7)` | kod TERYT SIMC; nazwa w `spacerownik.miejscowosc` |
+| `id_ulicy` | `varchar(5)` | kod TERYT ULIC; `NULL` dla adresów bez ulicy |
+| `nazwa_ulicy` | `text` | |
+| `numer_porzadkowy` | `varchar(50)` not null | tekst, bo bywa `53/55` albo `12A` |
+| `kod_pocztowy` | `varchar(20)` | |
+| `data` | `date` | |
+| `aktualnosc` | `timestamp` | |
+| `pobrano` | `timestamptz` not null | czas pobrania danych z usługi (z manifestu cache), nie importu |
+| `geom` | `geometry(Point,2180)` not null | |
+
+### `spacerownik.miejscowosc` – miejscowości (EMUiA)
+
+| Kolumna | Typ | Uwagi |
+|---|---|---|
+| `id_miejscowosci` | `varchar(7)` | klucz główny; kod TERYT SIMC |
+| `nazwa_miejscowosci` | `varchar(100)` | poprawna nazwa (w punktach adresowych jest literówka) |
+| `id_gminy` | `varchar(7)` | |
+| `aktualnosc` | `timestamp` | |
+| `pobrano` | `timestamptz` not null | |
+| `geom` | `geometry(Point,2180)` | |
+
 ## 4. Klucze i indeksy
 
 | Indeks | Tabela | Kolumny |
@@ -153,6 +197,8 @@ Nakładki, które mogą obejmować fragmenty wielu stref.
 | `ix_akt_planowania_przestrzen_nazw_lokalny_id` (unikalny) | `akt_planowania` | `przestrzen_nazw`, `lokalny_id` |
 | `ix_strefa_planistyczna_akt_planowania_oid_oznaczenie` (unikalny) | `strefa_planistyczna` | `akt_planowania_oid`, `oznaczenie` |
 | `ix_regulacja_akt_planowania_oid_oznaczenie` (unikalny) | `regulacja` | `akt_planowania_oid`, `oznaczenie` |
+| `ix_adres_punkt_id_ulicy_numer_porzadkowy` | `spacerownik.adres_punkt` | `id_ulicy`, `numer_porzadkowy` |
+| `ix_<tabela>_geom` (GiST, tworzy import) | `dzialka`, `budynek`, `strefa_planistyczna`, `regulacja`, `adres_punkt`, `miejscowosc` | `geom` |
 
 `oid` jest kluczem technicznym zmieniającym się przy ponownym imporcie, dlatego API i powiązania między źródłami
 używają identyfikatorów biznesowych.
@@ -176,3 +222,27 @@ FROM public.dzialka d
 JOIN public.strefa_planistyczna s ON ST_Intersects(s.geom, d.geom)
 WHERE d.id_dzialki = '246401_1.0095.58/4';
 ```
+
+Budynek pod adresem (punkt adresowy wewnątrz obrysu) z nazwą miejscowości:
+
+```sql
+SELECT m.nazwa_miejscowosci, a.nazwa_ulicy, a.numer_porzadkowy, b.id_budynku
+FROM spacerownik.adres_punkt a
+LEFT JOIN spacerownik.miejscowosc m USING (id_miejscowosci)
+LEFT JOIN public.budynek b ON ST_Contains(b.geom, a.geom)
+WHERE a.nazwa_ulicy ILIKE '%Maryi Panny%' AND a.numer_porzadkowy = '1';
+```
+
+## 6. Zapis importu
+
+Importer (`spacerownik.db.bulk`) zapisuje wiersze przez `COPY`, strumieniowo z mapperów, z geometrią jako EWKB
+z SRID 2180. Cykl warstwy WFS, w jednej transakcji (jak w GeoBench):
+
+1. usunięcie indeksu GiST `ix_<tabela>_geom`,
+2. `TRUNCATE … RESTART IDENTITY` (klucze `oid` numerowane od nowa),
+3. `COPY` wszystkich wierszy,
+4. `CREATE INDEX … USING GIST` i `ANALYZE`.
+
+Błąd w trakcie wycofuje całość, więc tabela ma albo poprzednie, albo nowe dane. Plan ogólny usuwa ten sam akt
+(strefy i regulacje znikają kaskadą), wstawia nowy i dopisuje jego strefy i regulacje z odbudową indeksów;
+inne akty zostają. Komendy importu: [Import danych](import.md).

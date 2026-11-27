@@ -55,6 +55,10 @@ curl http://localhost:8000/api/health
 
 Odpowiedź `{"status":"ok","database":"ok","postgis":"3.7.0"}` oznacza działającą aplikację i bazę.
 
+Katalog `./data` jest podmontowany w kontenerze aplikacji jako `/app/data` (cache WFS, pliki do importu), a obraz
+zawiera `sources.toml`, więc import działa także w kontenerze: `docker compose exec app spacerownik-import …`.
+Pobieranie i import danych: [Import danych](import.md).
+
 ### Schemat bazy
 
 Skrypt `sql/schema.sql` jest montowany do `docker-entrypoint-initdb.d` i wykonuje się **tylko przy pierwszym starcie
@@ -96,8 +100,9 @@ docker compose up -d db
 uvicorn spacerownik.api.app:app --reload
 ```
 
-Grupy zależności w `pyproject.toml`: podstawowe (aplikacja), `dev` (pytest, httpx2, ruff), `docs` (Zensical,
-mkdocstrings-python).
+Grupy zależności w `pyproject.toml`: podstawowe (aplikacja i importery, w tym klient HTTP httpx2), `dev` (pytest,
+ruff), `docs` (Zensical, mkdocstrings-python). Instalacja tworzy też komendę `spacerownik-import`
+([Import danych](import.md)).
 
 ## 5. Testy
 
@@ -110,6 +115,7 @@ pytest
 | jednostkowe | brak | nic (dane z `tests/data/`) | – |
 | bazodanowe | `db` | bazy ze schematem (`docker compose up -d db`) | lokalnie pominięte, w CI błąd |
 | e2e | `e2e` | aplikacji z bazą w Docker Compose i zmiennej `SPACEROWNIK_E2E_URL` | pominięte |
+| e2e importu | `e2e` | jak e2e oraz zmiennej `SPACEROWNIK_E2E_IMPORT=1` | pominięte |
 
 Test e2e (Windows PowerShell):
 
@@ -119,11 +125,19 @@ $env:SPACEROWNIK_E2E_URL = "http://localhost:8000"
 pytest -m e2e -v
 ```
 
-- Testy bazodanowe działają w transakcjach wycofywanych na końcu, więc nie zmieniają danych.
+- Testy bazodanowe działają w transakcjach wycofywanych na końcu, więc nie zmieniają danych. Testy importu
+  (`tests/test_load_db.py`) otwierają transakcję przed importem: `conn.transaction()` w zapisie tworzy wtedy punkt
+  zapisu zamiast własnej, zatwierdzanej transakcji, a wycofanie obejmuje też `TRUNCATE` i indeksy.
+- Test e2e importu (`tests/e2e/test_import.py`) uruchamia `spacerownik-import` w kontenerze na próbkach z
+  `data/e2e/` i **zastępuje zawartość tabel działek, budynków i adresów** – dlatego działa tylko przy
+  `SPACEROWNIK_E2E_IMPORT=1` (w CI). Po uruchomieniu lokalnym przywróć dane z cache:
+  `spacerownik-import load powiat-2464` i `spacerownik-import load emuia-2464011`.
+- Testy wiersza poleceń (`tests/test_cli.py`) nie łączą się z bazą ani siecią: usługa WFS jest atrapą
+  (`httpx2.MockTransport`), a zapis podmieniony.
 - Fixture `database` (w `tests/conftest.py`) pomija test, gdy baza nie odpowiada; w GitHub Actions (zmienna `CI`)
   zgłasza błąd, żeby awaria serwisu bazy nie przeszła niezauważona.
 - Dane w `tests/data/` są **syntetyczne** (obręb 9999, przestrzeń nazw `PL.ZIPPZP.0000`), ale mają strukturę,
-  układy i kolejność osi prawdziwych źródeł – patrz [Źródła danych](data-sources.md#6-dane-testowe).
+  układy i kolejność osi prawdziwych źródeł – patrz [Źródła danych](data-sources.md#7-dane-testowe).
 
 ## 6. Lint i formatowanie
 

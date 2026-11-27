@@ -11,7 +11,7 @@ Opis endpointów HTTP jest w [Opisie API](api.md).
 
 ::: spacerownik.db.pool
 
-## Importery
+## Importery: odczyt i geometria
 
 ::: spacerownik.importers.crs
 
@@ -22,3 +22,35 @@ Opis endpointów HTTP jest w [Opisie API](api.md).
 ::: spacerownik.importers.gml_features
 
 ::: spacerownik.importers.geometry
+
+## Importery: źródła i pobieranie
+
+::: spacerownik.importers.sources
+
+::: spacerownik.importers.wfs
+
+::: spacerownik.importers.wfs_cache
+
+## Importery: mapowanie na wiersze tabel
+
+::: spacerownik.importers.fields
+
+::: spacerownik.importers.report
+
+::: spacerownik.importers.egib
+
+::: spacerownik.importers.emuia
+
+::: spacerownik.importers.layers
+
+::: spacerownik.importers.plan
+
+## Importery: zapis do bazy i wiersz poleceń
+
+::: spacerownik.db.tables
+
+::: spacerownik.db.bulk
+
+::: spacerownik.importers.load
+
+::: spacerownik.importers.cli

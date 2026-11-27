@@ -21,6 +21,8 @@ Znaczenie odpowiedzi `/api/health` opisuje [Opis API](api.md#get-apihealth).
 
 - Działki i budynki pochodzą z publicznej usługi WFS Ewidencji Gruntów i Budynków: to geometria i podstawowe
   atrybuty, bez danych właścicieli.
+- Adresy pochodzą z publicznej usługi WFS EMUiA (ewidencja miejscowości, ulic i adresów) gminy Częstochowa
+  i posłużą do wyszukiwania budynku po adresie.
 - Plan ogólny Częstochowy jest nieobowiązujący i służy wyłącznie jako dane badawcze.
 - Wysokości budynków pochodzą z modeli 3D GUGiK (LoD1) i są przybliżone.
 

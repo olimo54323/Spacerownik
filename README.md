@@ -24,9 +24,14 @@ kolumny, klucze i ograniczenia SRID), a importery są przeniesieniem na Pythona 
 - Układ współrzędnych z `srsName` (URN, URL, złożone URN CityGML) i przeliczenie do EPSG:2180;
   kolejność osi deklarowana dla każdego źródła, a nie zgadywana.
 - Normalizacja geometrii do poprawnego `MultiPolygon` (naprawa `make_valid` z powodem naprawy lub odrzucenia).
-- Testy jednostkowe, testy na bazie PostGIS i test e2e aplikacji w Docker Compose uruchamiane w GitHub Actions.
+- Import do bazy komendą `spacerownik-import`: działki i budynki z WFS EGiB, punkty adresowe z WFS EMUiA (pobierane
+  stronami do cache na dysku, z równoległymi żądaniami i ponawianiem) oraz plan ogólny z pliku GML; zapis przez
+  `COPY` z odbudową indeksów GiST i raportem odrzuconych obiektów i naprawionych geometrii.
+- Konfiguracja źródeł w `sources.toml` (usługi, warstwy, układ, jawna kolejność osi).
+- Testy jednostkowe, testy na bazie PostGIS i testy e2e aplikacji oraz importu w Docker Compose uruchamiane
+  w GitHub Actions.
 
-**W przygotowaniu:** import EGiB i planu ogólnego do bazy, mapa 2D z panelem informacji, widok 3D budynków (LoD1,
+**W przygotowaniu:** mapa 2D z panelem informacji i wyszukiwaniem adresu, widok 3D budynków (LoD1,
 później LoD2 przez three.js), kolorowanie według stref planu ogólnego, tryb spaceru i analizy (zacienienie, trasa piesza).
 
 ## Szybki start
@@ -43,15 +48,27 @@ docker compose up -d --build --wait
 Aplikacja działa pod adresem <http://localhost:8000>: stan serwera `/api/health`, opis API `/docs`.
 Szczegóły (środowisko Pythona, testy, lint) są w [instrukcji dla programisty](docs/developer.md).
 
+Import danych Częstochowy (pobranie do `data/cache`, potem zapis do bazy; kilka minut):
+
+```bash
+docker compose exec app spacerownik-import download powiat-2464
+docker compose exec app spacerownik-import download emuia-2464011
+docker compose exec app spacerownik-import load powiat-2464
+docker compose exec app spacerownik-import load emuia-2464011
+```
+
+Plan ogólny i pozostałe opcje: [Import danych](docs/import.md).
+
 ## Dokumentacja
 
 | Dokument | Zawartość |
 |---|---|
 | [Instrukcja dla programisty](docs/developer.md) | Wymagania, konfiguracja, Docker, środowisko Pythona, testy, lint, dokumentacja |
+| [Import danych](docs/import.md) | Pobieranie WFS do cache, import do bazy i planu ogólnego, raport, kontrola wyników |
 | [Instrukcja użytkownika](docs/user-guide.md) | Korzystanie z aplikacji w przeglądarce |
 | [Opis API](docs/api.md) | Endpointy HTTP, kody odpowiedzi, OpenAPI |
 | [Architektura bazy danych](docs/database.md) | Tabele zgodne z GeoBench, klucze, indeksy, układ współrzędnych |
-| [Źródła danych](docs/data-sources.md) | WFS EGiB, plan ogólny, CityGML GUGiK, kolejność osi, dane testowe |
+| [Źródła danych](docs/data-sources.md) | WFS EGiB i EMUiA, plan ogólny, CityGML GUGiK, kolejność osi, dane testowe, `sources.toml` |
 | [Biblioteki open source](docs/open-source.md) | Wykorzystane biblioteki, narzędzia i ich licencje |
 | [CI/CD](docs/ci.md) | Workflowy GitHub Actions, publikacja dokumentacji |
 
@@ -71,10 +88,12 @@ Kod udostępniony na licencji [MIT](LICENSE). Licencje wykorzystanych bibliotek:
 ```
 src/spacerownik/         pakiet Pythona
   api/                   aplikacja FastAPI (endpointy, modele odpowiedzi)
-  db/                    pula połączeń z bazą
-  importers/             odczyt GML, układy współrzędnych, łuki, normalizacja geometrii
+  db/                    pula połączeń, opis tabel importu, zapis masowy (COPY)
+  importers/             odczyt GML, układy, geometria, klient i cache WFS, mappery, import, wiersz poleceń
   config.py              konfiguracja ze zmiennych środowiskowych i pliku .env
-sql/schema.sql           schemat bazy (tabele zgodne z GeoBench)
+sql/schema.sql           schemat bazy (tabele zgodne z GeoBench i tabele adresów)
+sources.toml             źródła danych importerów (usługi WFS, warstwy, plan ogólny)
+data/                    cache WFS i pliki do importu (poza gitem, podmontowany w kontenerze)
 tests/                   testy pytest (jednostkowe, db, e2e) i syntetyczne próbki GML w tests/data/
 docs/                    dokumentacja (markdown + Zensical)
 .github/workflows/       GitHub Actions (CI, dokumentacja)

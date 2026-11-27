@@ -15,6 +15,7 @@ Spacerownik korzysta wyłącznie z bibliotek i narzędzi open source oraz z otwa
 | [pyproj](https://github.com/pyproj4/pyproj) | odczyt układów współrzędnych i przeliczenie do EPSG:2180 (PROJ) | MIT |
 | [lxml](https://lxml.de/) | strumieniowy odczyt plików GML | BSD-3-Clause |
 | [Shapely](https://github.com/shapely/shapely) | geometria, walidacja i naprawa (GEOS) | BSD-3-Clause |
+| [httpx2](https://github.com/pydantic/httpx2) | asynchroniczny klient HTTP pobierający strony WFS | BSD-3-Clause |
 
 psycopg jest na licencji LGPL: używamy go jako niezmienionej biblioteki, co nie nakłada licencji LGPL na kod
 Spacerownika (MIT).
@@ -24,7 +25,7 @@ Spacerownika (MIT).
 | Pakiet | Zastosowanie | Licencja |
 |---|---|---|
 | [pytest](https://github.com/pytest-dev/pytest) | testy jednostkowe, bazodanowe i e2e | MIT |
-| [httpx2](https://github.com/pydantic/httpx2) | klient HTTP dla `TestClient` FastAPI | BSD-3-Clause |
+| [httpx2](https://github.com/pydantic/httpx2) | `TestClient` FastAPI i atrapa usługi WFS (`MockTransport`) w testach | BSD-3-Clause |
 | [Ruff](https://github.com/astral-sh/ruff) | lint i formatowanie | MIT |
 
 ## Dokumentacja
@@ -60,6 +61,7 @@ PostGIS działa jako osobny serwer bazy w kontenerze; aplikacja łączy się z n
 |---|---|---|
 | [OpenStreetMap](https://www.openstreetmap.org/copyright) | podkład mapy | ODbL 1.0, wymagana atrybucja „© OpenStreetMap contributors” |
 | WFS EGiB powiatu częstochowskiego | działki i budynki | publiczna usługa powiatu; dane bez danych osobowych |
+| WFS EMUiA gminy Częstochowa | punkty adresowe i miejscowości | publiczna usługa gminy; adresy bez danych osobowych |
 | Plan ogólny gminy Częstochowa | strefy i regulacje | plan nieobowiązujący – wyłącznie dane badawcze |
 | Modele 3D budynków GUGiK | wysokości i bryły budynków | udostępniane bezpłatnie do dowolnego wykorzystania |
 

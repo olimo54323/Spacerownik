@@ -1,11 +1,13 @@
 # Źródła danych
 
-Spacerownik łączy trzy publiczne źródła danych o Częstochowie (powiat 2464) i sprowadza je do wspólnego układu
-bazy: `MultiPolygon` w EPSG:2180 (PL-1992), kolejność (wschód, północ).
+Spacerownik łączy cztery publiczne źródła danych o Częstochowie (powiat 2464) i sprowadza je do wspólnego układu
+bazy: EPSG:2180 (PL-1992), kolejność (wschód, północ); powierzchnie jako `MultiPolygon`, adresy jako `Point`.
+Pobieranie i import opisuje [Import danych](import.md).
 
 | Źródło | Format | Układ w pliku | Kolejność osi w pliku | Tabele |
 |---|---|---|---|---|
 | WFS EGiB powiatu 2464 | WFS 2.0.0, GML 3.2 | `urn:ogc:def:crs:EPSG::2180` | (północ, wschód) | `dzialka`, `budynek` |
+| WFS EMUiA gminy 2464011 | WFS 2.0.0, GML 3.2 | `urn:ogc:def:crs:EPSG::2180` (żądany; domyślnie 2177) | (północ, wschód) | `spacerownik.adres_punkt`, `spacerownik.miejscowosc` |
 | Plan ogólny gminy | GML 3.2, schemat APP 2.0 | `http://www.opengis.net/def/crs/EPSG/0/2177` (PL-2000 strefa 6) | (północ, wschód) | `akt_planowania`, `strefa_planistyczna`, `regulacja` |
 | Modele 3D budynków GUGiK (LoD1 2024, LoD2 2017) | CityGML 2.0 (GML 3.1) | `urn:ogc:def:crs,crs:EPSG::2180,crs:EPSG::9651` (układ złożony: PL-1992 + wysokości PL-EVRF2007-NH) | **(wschód, północ, Z) mimo zapisu URN** | w przygotowaniu (schemat `spacerownik`) |
 
@@ -61,17 +63,40 @@ Przeliczenie wykonuje pyproj (`Transformer` z `always_xy=True`, czyli wejście i
 - Usługa nie podaje pola ewidencyjnego, klasoużytków, grupy rejestrowej ani liczby kondygnacji: pole działki
   liczymy z geometrii (pole geometryczne, nie ewidencyjne), a wysokość budynku bierzemy z modeli 3D.
 - Dane zawierają tylko geometrię i atrybuty ewidencyjne, bez danych właścicieli.
+- Geometria odrzucona przy normalizacji nie usuwa obiektu: działka lub budynek jest zapisywany z `geom = NULL`
+  i ostrzeżeniem w raporcie importu.
 
-## 4. Plan ogólny gminy
+## 4. WFS EMUiA gminy 2464011
+
+Ewidencja miejscowości, ulic i adresów; w Spacerowniku podstawa wyszukiwania budynku po adresie.
+
+- Usługa: `https://geoportal.czestochowa.pl/wfs2464011_emuia/Service.svc/get` (WFS 2.0.0), z prefiksem `gmgml`
+  deklarowanym w parametrze `NAMESPACES`.
+- Warstwy: `gmgml:punkty_adresowe` (ok. 31,4 tys. punktów, sortowanie po `ID_IIP`) i `gmgml:miejscowosci`
+  (1 obiekt, sortowanie po `ID_MIEJSCOWOSCI`). Ulic i placów nie importujemy: nazwa ulicy jest w punkcie adresowym.
+- Domyślny układ usługi to EPSG:2177; żądamy EPSG:2180 (`SRSNAME`), jak dla EGiB. Kolejność osi w GML to
+  (północ, wschód), np. `gml:pos` „324683.46 507749.86”.
+- Geometria punktu to `gml:Point` albo `gml:MultiPoint` z dokładnie jednym punktem.
+- Punkt bez numeru porządkowego albo bez położenia jest odrzucany; identyfikator `ID_IIP` (UUID) zapisany innymi
+  literami jest tym samym punktem (duplikat).
+- W punktach adresowych nazwa miejscowości ma literówkę („Cęstochowa”), dlatego nazwę bierzemy z tabeli
+  `spacerownik.miejscowosc` przez kod TERYT SIMC (`id_miejscowosci`).
+- 98% punktów leży wewnątrz obrysu budynku EGiB (import z 2026-11-27); budynek dla pozostałych trzeba szukać
+  w otoczeniu punktu.
+
+## 5. Plan ogólny gminy
 
 - Plik GML w schemacie APP 2.0 (`AktPlanowaniaPrzestrzennego`, `StrefaPlanistyczna`, `ObszarUzupelnieniaZabudowy`,
   `ObszarZabudowySrodmiejskiej`); ok. 2 tys. stref w 13 rodzajach i 457 regulacji. Plik zaczyna się od BOM UTF-8.
 - Układ PL-2000 strefa 6 (EPSG:2177) przeliczany do EPSG:2180.
 - Maksymalna wysokość zabudowy jest podana dla ok. 82% stref – podstawa bryły dopuszczalnej zabudowy.
 - Plan ogólny Częstochowy jest **nieobowiązujący**: w bazie oznaczony `dane_badawcze = true` i traktowany wyłącznie
-  jako dane badawcze.
+  jako dane badawcze. Import: `spacerownik-import plan <plik> --dane-badawcze`.
+- Plik zawiera dokładnie jeden akt; strefy i regulacje muszą do niego należeć (pole `plan`), a ich oznaczenia są
+  unikalne w obrębie aktu. Rodzaj strefy jest zapisywany jak w GeoBench (`StrefaUslugowa`), rodzaj regulacji jako
+  nazwa typu (`ObszarUzupelnieniaZabudowy`). Dokumenty formalne są pomijane.
 
-## 5. Modele 3D budynków GUGiK
+## 6. Modele 3D budynków GUGiK
 
 - Paczki powiatowe z `opendata.geoportal.gov.pl`; wzorzec adresu LoD1:
   `https://opendata.geoportal.gov.pl/InneDane/Budynki3D/LOD1/<rok>/<województwo>/<teryt>.zip`.
@@ -83,7 +108,7 @@ Przeliczenie wykonuje pyproj (`Transformer` z `always_xy=True`, czyli wejście i
   (największe pole wspólne obrysów).
 - Dane udostępniane bezpłatnie do dowolnego wykorzystania.
 
-## 6. Dane testowe
+## 7. Dane testowe
 
 Pliki w `tests/data/` są **syntetyczne**: mają strukturę, przestrzenie nazw, zapis układów i kolejność osi
 prawdziwych źródeł, ale obiekty są wymyślone (obręb `9999`, przestrzeń nazw planu `PL.ZIPPZP.0000`), żeby testy nie
@@ -94,6 +119,40 @@ zależały od licencji ani dostępności publicznych usług.
 | `wfs_dzialki.gml` | odpowiedź WFS EGiB, typ `gmgml:dzialki` | działki z atrybutami, w tym z otworem |
 | `wfs_budynki.gml` | odpowiedź WFS EGiB, typ `gmgml:budynki` | budynki, w tym `MultiSurface` |
 | `plan_ogolny.gml` | plik planu ogólnego APP 2.0 (z BOM) | akt, strefy z parametrami (`uom`), regulacja OUZ |
+| `wfs_punkty_adresowe.gml` | odpowiedź WFS EMUiA, typ `gmgml:punkty_adresowe` | 4 punkty: wewnątrz budynku 1, `MultiPoint`, bez numeru (odrzucany), duplikat identyfikatora małymi literami |
+| `wfs_miejscowosci.gml` | odpowiedź WFS EMUiA, typ `gmgml:miejscowosci` | miejscowość |
 
 Test `tests/test_sample_sources.py` przeprowadza próbki przez cały łańcuch (odczyt, parser, przeliczenie,
 normalizacja) i sprawdza, że geometrie trafiają w zasięg Częstochowy oraz że zapisują się w PostGIS.
+`tests/test_load_db.py` importuje próbki do bazy, a test e2e `tests/e2e/test_import.py` robi to samo komendą
+`spacerownik-import` w kontenerze aplikacji.
+
+## 8. Plik sources.toml
+
+Źródła importerów opisuje plik `sources.toml` w katalogu repozytorium (odpowiednik `sources.json` z GeoBench).
+Jest sprawdzany przy wczytaniu: nieznany klucz (literówka), brak wymaganego pola, nierozpoznany układ albo
+powtórzona nazwa źródła lub warstwy to błąd ze wskazaniem pliku i pola.
+
+```toml
+[[wfs]]
+name = "powiat-2464"                # nazwa źródła i katalogu w cache (małe litery, cyfry, - i _)
+title = "Powiat 2464 (m. Częstochowa), WFS EGiB"
+url = "https://geoportal.czestochowa.pl/wfs2464_egib/service.svc/get"
+version = "2.0.0"
+srs_name = "urn:ogc:def:crs:EPSG::2180"
+axis_order = "north_east"           # wymagane: north_east albo east_north
+page_size = 5000                    # obiekty na stronę (domyślnie 1000)
+max_parallel_requests = 2           # równoczesne żądania (domyślnie 2)
+namespaces = "xmlns(gmgml,http://www.intergraph.com/geomedia/gml)"
+
+[[wfs.layers]]
+name = "dzialki"
+type_name = "gmgml:dzialki"
+target = "dzialka"                  # dzialka, budynek, adres_punkt albo miejscowosc
+sort_by = "ID_DZIALKI"              # wymagane: stała kolejność stronicowania
+
+[plan]
+axis_order = "north_east"           # ścieżkę pliku planu podaje się przy imporcie
+```
+
+Opcjonalne pole `extra_query` dopisuje parametry do każdego żądania (np. `BBOX=...` dla wycinka obszaru).

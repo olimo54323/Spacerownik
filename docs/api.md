@@ -84,6 +84,7 @@ Lista robocza; ostateczny kształt zapytań i odpowiedzi będzie opisany tutaj i
 | Usługa | Standard | Zastosowanie |
 |---|---|---|
 | WFS EGiB powiatu częstochowskiego (`geoportal.czestochowa.pl/wfs2464_egib`) | WFS 2.0.0, GML 3.2 | działki i budynki |
+| WFS EMUiA gminy Częstochowa (`geoportal.czestochowa.pl/wfs2464011_emuia`) | WFS 2.0.0, GML 3.2 | punkty adresowe i miejscowości (wyszukiwanie budynku po adresie) |
 | Modele 3D budynków GUGiK (`opendata.geoportal.gov.pl`, WMS `ModeleBudynkow3D`) | CityGML 2.0, WMS 1.3.0 | wysokości i bryły budynków |
 | OpenStreetMap | kafelki mapy | podkład mapy |
 
