@@ -1,9 +1,10 @@
 """Konfiguracja aplikacji ze zmiennych środowiskowych i pliku .env."""
 
 from functools import lru_cache
+from pathlib import Path
 
 from psycopg.conninfo import make_conninfo
-from pydantic import SecretStr
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -26,6 +27,22 @@ class Settings(BaseSettings):
     postgres_user: str = "spacerownik"
     # SecretStr ukrywa hasło przy wypisywaniu ustawień (np. w logach)
     postgres_password: SecretStr = SecretStr("")
+
+    # Inicjalne zasilenie pustej bazy (spacerownik.importers.initial); zmienne z prefiksem SPACEROWNIK_
+    # Zasilenie przy starcie aplikacji; bez tego tylko na żądanie (POST /api/import/initial)
+    initial_import: bool = Field(default=False, validation_alias="SPACEROWNIK_INITIAL_IMPORT")
+    # Plik GML planu ogólnego importowany przy zasileniu; brak – tylko warstwy WFS
+    plan_file: Path | None = Field(default=None, validation_alias="SPACEROWNIK_PLAN_FILE")
+    # Plan Częstochowy jest nieobowiązujący, więc domyślnie zapisywany jako dane badawcze
+    plan_dane_badawcze: bool = Field(default=True, validation_alias="SPACEROWNIK_PLAN_DANE_BADAWCZE")
+    sources_path: Path = Field(default=Path("sources.toml"), validation_alias="SPACEROWNIK_SOURCES")
+    cache_dir: Path = Field(default=Path("data/cache"), validation_alias="SPACEROWNIK_CACHE_DIR")
+
+    @field_validator("plan_file", mode="before")
+    @classmethod
+    def _empty_plan_file_is_none(cls, value):
+        # Docker Compose przekazuje nieustawioną zmienną jako pusty tekst, a Path("") to bieżący katalog
+        return None if value == "" else value
 
     @property
     def conninfo(self) -> str:

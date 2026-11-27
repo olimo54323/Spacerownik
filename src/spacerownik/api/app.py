@@ -2,25 +2,52 @@
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import datetime
 from typing import Annotated, Literal
 
 import psycopg
-from fastapi import Depends, FastAPI, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from psycopg_pool import ConnectionPool, PoolTimeout
 from pydantic import BaseModel
 
-from spacerownik.config import get_settings
+from spacerownik.config import Settings, get_settings
 from spacerownik.db.pool import create_pool
+from spacerownik.importers.initial import (
+    NOT_EMPTY_MESSAGE,
+    ImportStatus,
+    InitialImportConfig,
+    InitialImportRunner,
+    InitialImportSnapshot,
+    is_database_empty,
+)
 
 # Ile sekund /api/health czeka na wolne połączenie z bazą, zanim zgłosi jej niedostępność
 HEALTH_DB_TIMEOUT_S = 2.0
+# Ile sekund zasilenie uruchamiane przy starcie czeka, aż baza zacznie przyjmować połączenia
+INITIAL_IMPORT_DB_WAIT_S = 60.0
+
+
+def create_initial_import(settings: Settings) -> InitialImportRunner:
+    """Zasilenie pustej bazy z ustawień; połączenie z autocommit, więc każda warstwa jest zatwierdzana osobno."""
+    config = InitialImportConfig(
+        sources_path=settings.sources_path,
+        cache_dir=settings.cache_dir,
+        plan_file=settings.plan_file,
+        plan_dane_badawcze=settings.plan_dane_badawcze,
+    )
+    return InitialImportRunner(config, connect=lambda: psycopg.connect(settings.conninfo, autocommit=True))
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """Kod uruchamiany przy starcie (przed `yield`) i zatrzymaniu serwera (po `yield`)."""
-    pool = create_pool(get_settings())
+    settings = get_settings()
+    pool = create_pool(settings)
     app.state.pool = pool
+    app.state.initial_import = create_initial_import(settings)
+    if settings.initial_import:
+        # W tle: serwer przyjmuje żądania od razu, a przy bazie z danymi zasilenie kończy się stanem "skipped"
+        app.state.initial_import.start(wait_for_database_s=INITIAL_IMPORT_DB_WAIT_S)
     try:
         yield
     finally:
@@ -38,6 +65,11 @@ app = FastAPI(
 def get_pool(request: Request) -> ConnectionPool:
     """Zależność FastAPI: pula połączeń utworzona przy starcie. Testy podmieniają ją na atrapę."""
     return request.app.state.pool
+
+
+def get_initial_import(request: Request) -> InitialImportRunner:
+    """Zależność FastAPI: zasilenie bazy utworzone przy starcie. Testy podmieniają je na atrapę."""
+    return request.app.state.initial_import
 
 
 class HealthResponse(BaseModel):
@@ -67,3 +99,79 @@ def health(response: Response, pool: Annotated[ConnectionPool, Depends(get_pool)
         response.status_code = 503
         return HealthResponse(status="error", database="unavailable")
     return HealthResponse(status="ok", database="ok", postgis=postgis)
+
+
+class ImportStepResponse(BaseModel):
+    """Wynik importu jednej warstwy albo planu."""
+
+    name: str
+    read: int
+    saved: int
+    rejected: int
+    warnings: int
+    duration_s: float
+
+
+class ImportStatusResponse(BaseModel):
+    """Stan inicjalnego zasilenia bazy."""
+
+    status: ImportStatus
+    # Bieżący krok, np. "pobieranie powiat-2464/dzialki"; None poza przebiegiem
+    step: str | None = None
+    pages_done: int | None = None
+    pages_total: int | None = None
+    results: list[ImportStepResponse] = []
+    # Powód pominięcia albo błędu
+    message: str | None = None
+    started_utc: datetime | None = None
+    finished_utc: datetime | None = None
+
+
+def _status_response(snapshot: InitialImportSnapshot) -> ImportStatusResponse:
+    results = [ImportStepResponse(**vars(result)) for result in snapshot.results]
+    return ImportStatusResponse(**{**vars(snapshot), "results": results})
+
+
+@app.post(
+    "/api/import/initial",
+    status_code=202,
+    response_model=ImportStatusResponse,
+    summary="Inicjalne zasilenie pustej bazy",
+    tags=["import"],
+    responses={
+        409: {"description": "Baza ma już dane albo zasilenie trwa"},
+        503: {"description": "Baza danych nie odpowiada"},
+    },
+)
+def start_initial_import(
+    pool: Annotated[ConnectionPool, Depends(get_pool)],
+    runner: Annotated[InitialImportRunner, Depends(get_initial_import)],
+) -> ImportStatusResponse:
+    """Startuje w tle pobranie warstw WFS (gdy brak ich w cache) i import do bazy, także planu ogólnego z pliku
+    z ustawień. Działa tylko na pustej bazie; postęp: `GET /api/import/status`."""
+    if runner.state.snapshot().status is ImportStatus.RUNNING:
+        raise HTTPException(status_code=409, detail="Zasilenie bazy już trwa.")
+    try:
+        with pool.connection(timeout=HEALTH_DB_TIMEOUT_S) as conn:
+            empty = is_database_empty(conn)
+    except PoolTimeout, psycopg.Error:
+        raise HTTPException(status_code=503, detail="Baza danych nie odpowiada.") from None
+    if not empty:
+        raise HTTPException(status_code=409, detail=NOT_EMPTY_MESSAGE)
+    if not runner.start():
+        raise HTTPException(status_code=409, detail="Zasilenie bazy już trwa.")
+    return _status_response(runner.state.snapshot())
+
+
+@app.get(
+    "/api/import/status",
+    response_model=ImportStatusResponse,
+    summary="Stan inicjalnego zasilenia bazy",
+    tags=["import"],
+)
+def initial_import_status(
+    runner: Annotated[InitialImportRunner, Depends(get_initial_import)],
+) -> ImportStatusResponse:
+    """Stan zasilenia: `idle` (nie uruchamiano), `running` z bieżącym krokiem i postępem stron, `done` z wynikami
+    warstw, `skipped` (baza miała dane) albo `failed` z komunikatem błędu."""
+    return _status_response(runner.state.snapshot())

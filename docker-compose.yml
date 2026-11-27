@@ -10,6 +10,10 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-spacerownik}
       POSTGRES_USER: ${POSTGRES_USER:-spacerownik}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Ustaw POSTGRES_PASSWORD w pliku .env}
+      # Inicjalne zasilenie pustej bazy przy starcie (pobranie WFS do data/cache, jeśli go brak, i import)
+      SPACEROWNIK_INITIAL_IMPORT: ${SPACEROWNIK_INITIAL_IMPORT:-false}
+      # Plik planu ogólnego importowany przy zasileniu, w katalogu data/ (np. data/raw/planOgolnyGminy.gml)
+      SPACEROWNIK_PLAN_FILE: ${SPACEROWNIK_PLAN_FILE:-}
     ports:
       - "${APP_PORT:-8000}:8000"
     volumes:

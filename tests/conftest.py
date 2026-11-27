@@ -7,6 +7,10 @@ import pytest
 
 from spacerownik.config import get_settings
 
+# Testy uruchamiające lifespan (TestClient z `with`) nie mogą zasilać bazy, nawet gdy .env włącza zasilenie
+# przy starcie; zmienna środowiskowa ma pierwszeństwo przed .env
+os.environ["SPACEROWNIK_INITIAL_IMPORT"] = "false"
+
 
 @pytest.fixture
 def database():
