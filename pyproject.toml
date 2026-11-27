@@ -33,6 +33,10 @@ docs = [
     "mkdocstrings-python>=2.0",
 ]
 
+[project.scripts]
+# Wiersz poleceń importu; to samo co python -m spacerownik.importers
+spacerownik-import = "spacerownik.importers.cli:main"
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra"
