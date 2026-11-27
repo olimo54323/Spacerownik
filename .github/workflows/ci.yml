@@ -82,9 +82,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Plik .env dla compose; hasło testowe, baza istnieje tylko na czas przebiegu
+      # Plik .env dla compose; hasło testowe, baza istnieje tylko na czas przebiegu.
+      # Zasilenie czyta cache i plan próbek przygotowane przez test zasilenia (bez sieci)
       - name: Konfiguracja
-        run: printf 'POSTGRES_PASSWORD=spacerownik-ci\n' > .env
+        run: |
+          printf 'POSTGRES_PASSWORD=spacerownik-ci\n' > .env
+          printf 'SPACEROWNIK_CACHE_DIR=data/e2e/initial/cache\n' >> .env
+          printf 'SPACEROWNIK_PLAN_FILE=data/e2e/initial/plan_ogolny.gml\n' >> .env
 
       # Katalog podmontowany w kontenerze aplikacji; utworzony przez Dockera należałby do roota
       # i test nie mógłby zapisać w nim próbek
@@ -102,6 +106,13 @@ jobs:
 
       - name: Instalacja zależności testów
         run: pip install -e ".[dev]"
+
+      # Przed pozostałymi testami e2e: zasilenie wymaga pustej bazy, a test importu podmienia tabele
+      - name: Test e2e zasilenia
+        env:
+          SPACEROWNIK_E2E_URL: http://localhost:8000
+          SPACEROWNIK_E2E_INITIAL: "1"
+        run: pytest tests/e2e/test_initial_import.py -v
 
       - name: Test e2e
         env:

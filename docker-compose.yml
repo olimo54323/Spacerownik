@@ -14,6 +14,8 @@ services:
       SPACEROWNIK_INITIAL_IMPORT: ${SPACEROWNIK_INITIAL_IMPORT:-false}
       # Plik planu ogólnego importowany przy zasileniu, w katalogu data/ (np. data/raw/planOgolnyGminy.gml)
       SPACEROWNIK_PLAN_FILE: ${SPACEROWNIK_PLAN_FILE:-}
+      # Katalog cache WFS zasilenia; CI wskazuje osobny katalog z próbkami
+      SPACEROWNIK_CACHE_DIR: ${SPACEROWNIK_CACHE_DIR:-data/cache}
     ports:
       - "${APP_PORT:-8000}:8000"
     volumes:
