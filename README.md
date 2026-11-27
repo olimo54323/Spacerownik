@@ -1,2 +1,84 @@
 # Spacerownik
-Interaktywny model 3D miasta (Python, FastAPI, PostGIS, MapLibre): działki, budynki i strefy planu ogólnego z danych publicznych (WFS EGiB, GML, CityGML, OSM), tryb spaceru i analizy zacienienia.
+
+[![CI](https://github.com/olimo54323/Spacerownik/actions/workflows/ci.yml/badge.svg)](https://github.com/olimo54323/Spacerownik/actions/workflows/ci.yml)
+[![Dokumentacja](https://github.com/olimo54323/Spacerownik/actions/workflows/docs.yml/badge.svg)](https://olimo54323.github.io/Spacerownik/)
+
+Aplikacja webowa w Pythonie (FastAPI, PostgreSQL + PostGIS, MapLibre), która pokazuje miasto jako interaktywny
+model 3D: działki i budynki z usługi WFS Ewidencji Gruntów i Budynków, strefy i regulacje planu ogólnego gminy
+(GML, schemat APP 2.0) oraz wysokości budynków z modeli 3D GUGiK (CityGML). Miastem testowym jest Częstochowa
+(powiat 2464), ale źródła danych są konfigurowalne.
+
+Schemat bazy jest zgodny z projektem [GeoBench](https://github.com/olimo54323/GeoBench-Projekt) (te same tabele,
+kolumny, klucze i ograniczenia SRID), a importery są przeniesieniem na Pythona sposobu importu z GeoBencha.
+
+> Plan ogólny Częstochowy jest w projekcie wyłącznie **danymi badawczymi**: plan nieobowiązujący
+> nie może być podstawą rozstrzygnięć.
+
+## Funkcje
+
+- API HTTP (FastAPI) z automatycznym opisem OpenAPI i interaktywną dokumentacją pod `/docs`.
+- Endpoint stanu `/api/health`: połączenie z bazą i wersja PostGIS, kod 503 przy niedostępnej bazie.
+- Baza PostgreSQL 18 + PostGIS 3.7 w Dockerze ze schematem zgodnym z GeoBench, tworzonym skryptem SQL przy pierwszym starcie.
+- Odczyt GML strumieniowo (`lxml.iterparse`): obiekty WFS 2.0 i GML 3.2, atrybuty, odnośniki `xlink`, geometrie
+  powierzchniowe (Polygon, Surface, MultiSurface, MultiPolygon, łuki i okręgi linearyzowane z odchyłką 5 mm).
+- Układ współrzędnych z `srsName` (URN, URL, złożone URN CityGML) i przeliczenie do EPSG:2180;
+  kolejność osi deklarowana dla każdego źródła, a nie zgadywana.
+- Normalizacja geometrii do poprawnego `MultiPolygon` (naprawa `make_valid` z powodem naprawy lub odrzucenia).
+- Testy jednostkowe, testy na bazie PostGIS i test e2e aplikacji w Docker Compose uruchamiane w GitHub Actions.
+
+**W przygotowaniu:** import EGiB i planu ogólnego do bazy, mapa 2D z panelem informacji, widok 3D budynków (LoD1,
+później LoD2 przez three.js), kolorowanie według stref planu ogólnego, tryb spaceru i analizy (zacienienie, trasa piesza).
+
+## Szybki start
+
+Wymagany Docker z Docker Compose.
+
+```bash
+git clone https://github.com/olimo54323/Spacerownik.git
+cd Spacerownik
+copy .env.example .env      # ustaw POSTGRES_PASSWORD (Linux/macOS: cp .env.example .env)
+docker compose up -d --build --wait
+```
+
+Aplikacja działa pod adresem <http://localhost:8000>: stan serwera `/api/health`, opis API `/docs`.
+Szczegóły (środowisko Pythona, testy, lint) są w [instrukcji dla programisty](docs/developer.md).
+
+## Dokumentacja
+
+| Dokument | Zawartość |
+|---|---|
+| [Instrukcja dla programisty](docs/developer.md) | Wymagania, konfiguracja, Docker, środowisko Pythona, testy, lint, dokumentacja |
+| [Instrukcja użytkownika](docs/user-guide.md) | Korzystanie z aplikacji w przeglądarce |
+| [Opis API](docs/api.md) | Endpointy HTTP, kody odpowiedzi, OpenAPI |
+| [Architektura bazy danych](docs/database.md) | Tabele zgodne z GeoBench, klucze, indeksy, układ współrzędnych |
+| [Źródła danych](docs/data-sources.md) | WFS EGiB, plan ogólny, CityGML GUGiK, kolejność osi, dane testowe |
+| [Biblioteki open source](docs/open-source.md) | Wykorzystane biblioteki, narzędzia i ich licencje |
+| [CI/CD](docs/ci.md) | Workflowy GitHub Actions, publikacja dokumentacji |
+
+Pełna dokumentacja z referencją API generowaną z docstringów (Zensical, mkdocstrings) jest publikowana na
+[GitHub Pages](https://olimo54323.github.io/Spacerownik/).
+
+## Zrzuty ekranu
+
+Zrzuty ekranu pojawią się razem z mapą w przeglądarce.
+
+## Licencja
+
+Kod udostępniony na licencji [MIT](LICENSE). Licencje wykorzystanych bibliotek: [docs/open-source.md](docs/open-source.md).
+
+## Struktura repozytorium
+
+```
+src/spacerownik/         pakiet Pythona
+  api/                   aplikacja FastAPI (endpointy, modele odpowiedzi)
+  db/                    pula połączeń z bazą
+  importers/             odczyt GML, układy współrzędnych, łuki, normalizacja geometrii
+  config.py              konfiguracja ze zmiennych środowiskowych i pliku .env
+sql/schema.sql           schemat bazy (tabele zgodne z GeoBench)
+tests/                   testy pytest (jednostkowe, db, e2e) i syntetyczne próbki GML w tests/data/
+docs/                    dokumentacja (markdown + Zensical)
+.github/workflows/       GitHub Actions (CI, dokumentacja)
+Dockerfile               obraz aplikacji
+docker-compose.yml       aplikacja i baza PostGIS
+zensical.toml            konfiguracja strony dokumentacji
+```

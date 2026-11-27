@@ -32,8 +32,9 @@ CLAUDE.local.md
 data/cache/
 data/raw/
 
-# Dokumentacja zbudowana przez MkDocs
+# Dokumentacja zbudowana przez Zensical i OpenAPI eksportowane w workflow Dokumentacja
 site/
+docs/openapi.json
 
 # Frontend
 node_modules/

@@ -1,0 +1,157 @@
+# Instrukcja dla programisty
+
+## 1. Wymagania
+
+| Składnik | Wersja | Uwagi |
+|---|---|---|
+| Docker z Docker Compose | Docker Desktop 4.x / Engine 27+ | baza PostGIS i obraz aplikacji |
+| Python | 3.14 | tylko do pracy bez Dockera: testy, lint, dokumentacja, uruchamianie z `--reload` |
+| Git | 2.x | |
+| `psql` | 18 | opcjonalnie; można też `docker exec -it spacerownik-db psql ...` |
+
+Baza działa w kontenerze z obrazu `postgis/postgis:18-3.7` (PostgreSQL 18, PostGIS 3.7), więc lokalna instalacja
+PostgreSQL nie jest potrzebna.
+
+## 2. Pobranie i konfiguracja
+
+```bash
+git clone https://github.com/olimo54323/Spacerownik.git
+cd Spacerownik
+copy .env.example .env        # Linux/macOS: cp .env.example .env
+```
+
+Uzupełnij w `.env` co najmniej hasło bazy. Plik czytają Docker Compose i aplikacja (pydantic-settings);
+zmienne środowiskowe mają pierwszeństwo przed plikiem.
+
+| Zmienna | Domyślnie | Opis |
+|---|---|---|
+| `POSTGRES_PASSWORD` | brak (wymagana) | hasło użytkownika bazy |
+| `POSTGRES_DB` | `spacerownik` | nazwa bazy |
+| `POSTGRES_USER` | `spacerownik` | użytkownik bazy |
+| `POSTGRES_PORT` | `5434` | port bazy na komputerze (w sieci Dockera zawsze 5432) |
+| `POSTGRES_HOST` | `localhost` | host bazy dla aplikacji uruchomionej poza Dockerem |
+| `APP_PORT` | `8000` | port aplikacji na komputerze |
+
+- `.env` jest w `.gitignore` i w `.dockerignore` – nie trafia do repozytorium ani do obrazu.
+- Port 5434 zamiast 5432 lub 5433, bo te bywają zajęte przez lokalne instalacje PostgreSQL.
+
+## 3. Uruchomienie w Dockerze
+
+```bash
+docker compose up -d --build --wait
+docker compose ps
+```
+
+| Kontener | Usługa | Adres na komputerze |
+|---|---|---|
+| `spacerownik-app` | aplikacja FastAPI (uvicorn) | <http://localhost:8000> |
+| `spacerownik-db` | PostgreSQL + PostGIS | `localhost:5434` |
+
+Aplikacja startuje dopiero, gdy baza przejdzie healthcheck. Sprawdzenie:
+
+```bash
+curl http://localhost:8000/api/health
+```
+
+Odpowiedź `{"status":"ok","database":"ok","postgis":"3.7.0"}` oznacza działającą aplikację i bazę.
+
+### Schemat bazy
+
+Skrypt `sql/schema.sql` jest montowany do `docker-entrypoint-initdb.d` i wykonuje się **tylko przy pierwszym starcie
+z pustym wolumenem**. Po zmianie schematu trzeba usunąć wolumen (dane zostaną skasowane):
+
+```bash
+docker compose down -v
+docker compose up -d --build --wait
+```
+
+Podgląd tabel:
+
+```bash
+docker exec -it spacerownik-db psql -U spacerownik -d spacerownik -P pager=off -c "\dt public.*"
+```
+
+## 4. Środowisko Pythona (bez Dockera)
+
+Windows (PowerShell):
+
+```powershell
+py -3.14 -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -e ".[dev]"
+```
+
+Linux/macOS:
+
+```bash
+python3.14 -m venv .venv
+source .venv/bin/activate
+pip install -e ".[dev]"
+```
+
+Aplikacja z automatycznym przeładowaniem, z bazą z Dockera:
+
+```bash
+docker compose up -d db
+uvicorn spacerownik.api.app:app --reload
+```
+
+Grupy zależności w `pyproject.toml`: podstawowe (aplikacja), `dev` (pytest, httpx2, ruff), `docs` (Zensical,
+mkdocstrings-python).
+
+## 5. Testy
+
+```bash
+pytest
+```
+
+| Rodzaj | Znacznik | Wymaga | Bez wymaganego środowiska |
+|---|---|---|---|
+| jednostkowe | brak | nic (dane z `tests/data/`) | – |
+| bazodanowe | `db` | bazy ze schematem (`docker compose up -d db`) | lokalnie pominięte, w CI błąd |
+| e2e | `e2e` | aplikacji z bazą w Docker Compose i zmiennej `SPACEROWNIK_E2E_URL` | pominięte |
+
+Test e2e (Windows PowerShell):
+
+```powershell
+docker compose up -d --build --wait
+$env:SPACEROWNIK_E2E_URL = "http://localhost:8000"
+pytest -m e2e -v
+```
+
+- Testy bazodanowe działają w transakcjach wycofywanych na końcu, więc nie zmieniają danych.
+- Fixture `database` (w `tests/conftest.py`) pomija test, gdy baza nie odpowiada; w GitHub Actions (zmienna `CI`)
+  zgłasza błąd, żeby awaria serwisu bazy nie przeszła niezauważona.
+- Dane w `tests/data/` są **syntetyczne** (obręb 9999, przestrzeń nazw `PL.ZIPPZP.0000`), ale mają strukturę,
+  układy i kolejność osi prawdziwych źródeł – patrz [Źródła danych](data-sources.md#6-dane-testowe).
+
+## 6. Lint i formatowanie
+
+```bash
+ruff check .
+ruff format --check .
+```
+
+Reguły (`pyproject.toml`): E, F, W, I, UP, B; długość linii 120. `ruff format .` formatuje pliki, a CI tylko sprawdza
+formatowanie.
+
+## 7. Dokumentacja
+
+```bash
+pip install -e ".[docs]"
+zensical serve
+```
+
+Podgląd pod <http://localhost:8001> (port 8001 ustawiony w `zensical.toml`, żeby nie kolidował z aplikacją).
+Strona statyczna powstaje poleceniem `zensical build --clean` w katalogu `site/` (poza gitem).
+Referencja API jest generowana z docstringów modułów w `src/`.
+
+## 8. Konwencje
+
+- Identyfikatory w kodzie po angielsku, komentarze i docstringi po polsku.
+- Endpointy FastAPI to zwykłe funkcje `def` (sterownik bazy jest synchroniczny; FastAPI uruchamia je w puli wątków).
+- Identyfikatory w API to identyfikatory biznesowe (`id_dzialki`, `id_budynku`, `oznaczenie`), nigdy `oid`,
+  bo `oid` zmienia się przy ponownym imporcie.
+- Geometria w bazie: `MultiPolygon` w EPSG:2180, kolejność (wschód, północ).
+- **Kolejność osi deklaruje się dla każdego źródła** (`AxisOrder`), nie wyprowadza z postaci `srsName`.
+- Własne tabele Spacerownika zawsze z jawnym schematem `spacerownik.` (tabele zgodne z GeoBench są w `public`).

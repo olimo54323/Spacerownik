@@ -1,0 +1,103 @@
+# Strona dokumentacji (Zensical): podgląd `zensical serve`, budowanie `zensical build --clean` do katalogu site/.
+# Publikację na GitHub Pages wykonuje workflow .github/workflows/docs.yml.
+
+[project]
+site_name = "Spacerownik"
+site_url = "https://olimo54323.github.io/Spacerownik/"
+site_description = "Miasto w 3D z danymi katastralnymi i planem ogólnym: FastAPI, PostGIS, MapLibre"
+copyright = "Spacerownik – miasto w 3D z danymi katastralnymi i planem ogólnym"
+repo_url = "https://github.com/olimo54323/Spacerownik"
+repo_name = "olimo54323/Spacerownik"
+edit_uri = "edit/main/docs/"
+docs_dir = "docs"
+site_dir = "site"
+# 8001, bo pod 8000 działa aplikacja
+dev_addr = "localhost:8001"
+
+# Kolejność menu jak w dokumentacji GeoBench (docs/toc.yml)
+nav = [
+  { "Start" = "index.md" },
+  { "Instrukcja programisty" = "developer.md" },
+  { "Instrukcja użytkownika" = "user-guide.md" },
+  { "Opis API" = "api.md" },
+  { "Referencja API" = "reference.md" },
+  { "Baza danych" = "database.md" },
+  { "Źródła danych" = "data-sources.md" },
+  { "Biblioteki" = "open-source.md" },
+  { "CI/CD" = "ci.md" },
+]
+
+[project.theme]
+language = "pl"
+features = [
+  "content.action.edit",
+  "content.action.view",
+  "content.code.copy",
+  "content.tooltips",
+  "navigation.footer",
+  "navigation.instant",
+  "navigation.instant.prefetch",
+  "navigation.tabs",
+  "navigation.top",
+  "navigation.tracking",
+  "search.highlight",
+]
+
+# Motyw jasny, ciemny albo według ustawień systemu, z przełącznikiem obok wyszukiwarki
+[[project.theme.palette]]
+media = "(prefers-color-scheme)"
+toggle.icon = "lucide/sun-moon"
+toggle.name = "Motyw jasny"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
+scheme = "default"
+toggle.icon = "lucide/sun"
+toggle.name = "Motyw ciemny"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
+scheme = "slate"
+toggle.icon = "lucide/moon"
+toggle.name = "Motyw według systemu"
+
+[project.markdown_extensions]
+abbr = {}
+admonition = {}
+attr_list = {}
+def_list = {}
+footnotes = {}
+md_in_html = {}
+tables = {}
+toc.permalink = true
+pymdownx.betterem = {}
+pymdownx.details = {}
+pymdownx.highlight.anchor_linenums = true
+pymdownx.highlight.line_spans = "__span"
+pymdownx.highlight.pygments_lang_class = true
+pymdownx.inlinehilite = {}
+pymdownx.magiclink = {}
+pymdownx.smartsymbols = {}
+# Diagramy Mermaid (np. relacje tabel w database.md)
+pymdownx.superfences.custom_fences = [
+  { name = "mermaid", class = "mermaid", format = "pymdownx.superfences.fence_code_format" },
+]
+pymdownx.tabbed.alternate_style = true
+
+[project.plugins.search]
+
+# Referencja API z docstringów; kod czytany statycznie z src/ (bez importowania pakietu)
+[project.plugins.mkdocstrings.handlers.python]
+paths = ["src"]
+
+[project.plugins.mkdocstrings.handlers.python.options]
+docstring_style = "google"
+members_order = "source"
+show_root_heading = true
+show_root_full_path = true
+show_source = false
+show_signature_annotations = true
+separate_signature = true
+show_symbol_type_heading = true
+show_symbol_type_toc = true
+heading_level = 3

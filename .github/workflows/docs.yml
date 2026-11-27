@@ -1,0 +1,58 @@
+# Strona dokumentacji (Zensical) publikowana na GitHub Pages: https://olimo54323.github.io/Spacerownik/
+# Wymaga jednorazowo: Settings → Pages → Build and deployment → Source: GitHub Actions.
+name: Dokumentacja
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'docs/**'
+      - 'src/**'
+      - 'zensical.toml'
+      - 'pyproject.toml'
+      - '.github/workflows/docs.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# Jedna publikacja naraz; rozpoczętej nie przerywamy, żeby strona nie została w połowie wdrożenia
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Budowanie i publikacja
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/configure-pages@v6
+
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+
+      # Bez pamięci podręcznej pip: Zensical odradza cache w CI, dopóki zmienia jego działanie
+      - name: Instalacja zależności
+        run: pip install -e ".[docs]"
+
+      # Specyfikacja OpenAPI z obiektu aplikacji, bez uruchamiania serwera i bazy (pula połączeń powstaje dopiero przy starcie)
+      - name: Eksport OpenAPI
+        run: python -c "import json; from spacerownik.api.app import app; print(json.dumps(app.openapi(), ensure_ascii=False, indent=2))" > docs/openapi.json
+
+      - name: Budowanie strony
+        run: zensical build --clean
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
+      - uses: actions/deploy-pages@v5
+        id: deployment

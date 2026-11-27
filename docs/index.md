@@ -1,0 +1,23 @@
+# Spacerownik
+
+Aplikacja webowa w Pythonie (FastAPI, PostgreSQL + PostGIS, MapLibre) pokazująca miasto jako interaktywny model 3D:
+działki i budynki z usługi WFS EGiB, strefy i regulacje planu ogólnego gminy (GML, schemat APP 2.0) oraz wysokości
+budynków z modeli 3D GUGiK (CityGML). Miasto testowe: Częstochowa (powiat 2464). Schemat bazy jest zgodny
+z projektem [GeoBench](https://github.com/olimo54323/GeoBench-Projekt).
+
+Kod źródłowy: [github.com/olimo54323/Spacerownik](https://github.com/olimo54323/Spacerownik)
+
+!!! warning "Plan ogólny jako dane badawcze"
+    Plan ogólny Częstochowy jest nieobowiązujący, więc w projekcie służy wyłącznie jako dane badawcze
+    i nie może być podstawą rozstrzygnięć.
+
+## Dokumentacja
+
+- [Instrukcja programisty](developer.md) – wymagania, konfiguracja, Docker, środowisko Pythona, testy, lint.
+- [Instrukcja użytkownika](user-guide.md) – korzystanie z aplikacji w przeglądarce.
+- [Opis API](api.md) – endpointy HTTP, kody odpowiedzi, plik OpenAPI.
+- [Referencja API](reference.md) – moduły, klasy i funkcje pakietu `spacerownik` generowane z docstringów.
+- [Architektura bazy danych](database.md) – tabele zgodne z GeoBench, klucze, indeksy, układ współrzędnych.
+- [Źródła danych](data-sources.md) – WFS EGiB, plan ogólny, CityGML GUGiK, kolejność osi, dane testowe.
+- [Biblioteki open source](open-source.md) – wykorzystane biblioteki, narzędzia i licencje.
+- [CI/CD](ci.md) – GitHub Actions, publikacja dokumentacji.

@@ -26,6 +26,11 @@ dev = [
     "httpx2>=2.16",
     "ruff>=0.17",
 ]
+# Zensical w wersji 0.x może zmieniać konfigurację między wersjami podrzędnymi, stąd górna granica
+docs = [
+    "zensical>=0.1.3,<0.2",
+    "mkdocstrings-python>=2.0",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

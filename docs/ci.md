@@ -1,0 +1,65 @@
+# CI/CD: GitHub Actions
+
+Workflowy są w katalogu `.github/workflows/`. Stan przebiegów: zakładka **Actions** repozytorium.
+
+| Workflow | Plik | Kiedy | Co robi |
+|---|---|---|---|
+| CI | `ci.yml` | push i pull request do `main`, ręcznie | lint i formatowanie (ruff), schemat bazy, testy pytest z bazą PostGIS, test e2e aplikacji w Docker Compose |
+| Dokumentacja | `docs.yml` | push do `main` ze zmianą w `docs/`, `src/`, `zensical.toml` lub `pyproject.toml`, ręcznie | eksport `openapi.json`, strona Zensical (markdown + referencja API z docstringów), publikacja na GitHub Pages |
+
+Testy nie pobierają danych z publicznych usług: korzystają z syntetycznych próbek w `tests/data/`, więc przebieg
+jest powtarzalny i nie obciąża cudzych serwerów.
+
+## CI (`ci.yml`)
+
+### Zadanie „Lint i testy” (`lint-test`)
+
+1. Serwis `db` z obrazu `postgis/postgis:18-3.7` (ten sam co w `docker-compose.yml`), z healthcheckiem `pg_isready`.
+2. Python 3.14 z pamięcią podręczną pip (klucz: `pyproject.toml`), `pip install -e ".[dev]"`.
+3. `ruff check .` i `ruff format --check .`.
+4. Schemat bazy: `sql/schema.sql` wykonany przez `psql` w kontenerze serwisu (serwis startuje przed pobraniem
+   repozytorium, więc skryptu nie da się podmontować jak w compose).
+5. `pytest` – wszystkie testy oprócz e2e, w tym oznaczone `db`. W CI (zmienna `CI`) brak bazy jest błędem, a nie
+   pominięciem testu.
+6. Wyniki testów (JUnit XML) jako artefakt `wyniki-testow`.
+
+### Zadanie „Test e2e (Docker Compose)” (`e2e`)
+
+Uruchamiane po udanym `lint-test`:
+
+1. Plik `.env` z hasłem testowym.
+2. `docker compose up -d --build --wait` – obraz aplikacji z `Dockerfile` i baza, z oczekiwaniem na healthcheck.
+3. `pytest -m e2e -v` z `SPACEROWNIK_E2E_URL=http://localhost:8000`: `/api/health` (z oczekiwaniem na start),
+   `/openapi.json` i `/docs`.
+4. Przy błędzie logi kontenerów, na końcu zawsze `docker compose down -v`.
+
+## Dokumentacja (`docs.yml`)
+
+1. Python 3.14, `pip install -e ".[docs]"` (pakiet z zależnościami aplikacji, Zensical, mkdocstrings-python).
+2. Eksport specyfikacji OpenAPI z obiektu aplikacji do `docs/openapi.json` – bez uruchamiania serwera i bazy.
+3. `zensical build --clean` – strona w katalogu `site/`.
+4. `actions/upload-pages-artifact` i `actions/deploy-pages` – publikacja pod adresem
+   <https://olimo54323.github.io/Spacerownik/>.
+
+Uprawnienia workflowu: `contents: read`, `pages: write`, `id-token: write`. Jednocześnie trwa najwyżej jedna
+publikacja (`concurrency: pages`).
+
+## Konfiguracja jednorazowa
+
+### GitHub Pages
+
+**Settings → Pages → Build and deployment → Source: GitHub Actions.** Po pierwszym przebiegu workflowu Dokumentacja
+strona jest pod adresem `https://<użytkownik>.github.io/<repozytorium>/`, tu
+<https://olimo54323.github.io/Spacerownik/>.
+
+## Znaczki statusu
+
+```markdown
+[![CI](https://github.com/olimo54323/Spacerownik/actions/workflows/ci.yml/badge.svg)](https://github.com/olimo54323/Spacerownik/actions/workflows/ci.yml)
+[![Dokumentacja](https://github.com/olimo54323/Spacerownik/actions/workflows/docs.yml/badge.svg)](https://olimo54323.github.io/Spacerownik/)
+```
+
+## Planowane
+
+- Wydanie po tagu `v*` (GitHub Release z notatkami) z powiadomieniem e-mail.
+- Budowanie obrazu Dockera i publikacja w rejestrze obrazów GitHuba.
