@@ -9,6 +9,10 @@
 --
 -- Skrypt wykonuje się raz, przy pierwszym starcie kontenera z pustym wolumenem (docker-entrypoint-initdb.d).
 
+-- Tabele GeoBench zawsze w schemacie public. Bez tego PostgreSQL tworzy je według domyślnego search_path
+-- ("$user", public), czyli w schemacie spacerownik, gdy użytkownik bazy też nazywa się spacerownik.
+SET search_path TO public;
+
 CREATE EXTENSION IF NOT EXISTS postgis;
 
 -- Własne tabele Spacerownika (np. wysokości budynków, dane OSM) trafią do osobnego schematu
