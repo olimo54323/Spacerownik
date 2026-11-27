@@ -20,6 +20,28 @@ jobs:
   lint-test:
     name: Lint i testy
     runs-on: ubuntu-latest
+    # Baza do testów oznaczonych jako db; ten sam obraz co w docker-compose
+    services:
+      db:
+        image: postgis/postgis:18-3.7
+        env:
+          POSTGRES_DB: spacerownik
+          POSTGRES_USER: spacerownik
+          POSTGRES_PASSWORD: spacerownik-ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U spacerownik -d spacerownik"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    # Ustawienia aplikacji (pydantic-settings): baza z serwisu powyżej
+    env:
+      POSTGRES_HOST: localhost
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: spacerownik
+      POSTGRES_USER: spacerownik
+      POSTGRES_PASSWORD: spacerownik-ci
     steps:
       - uses: actions/checkout@v4
 
