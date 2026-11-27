@@ -1,0 +1,38 @@
+# Źródła danych importerów Spacerownika (odpowiednik sources.json z GeoBench).
+#
+# Kolejność osi (axis_order) jest deklarowana jawnie dla każdego źródła, bo nie wynika wiarygodnie z srsName:
+# "north_east" – w pliku najpierw północ, "east_north" – najpierw wschód. Deklarację sprawdza test na próbce.
+
+# Usługi WFS EGiB: działki i budynki pobierane stronami do cache (data/cache/<źródło>/<warstwa>/)
+[[wfs]]
+name = "powiat-2464"
+title = "Powiat 2464 (m. Częstochowa), WFS EGiB"
+url = "https://geoportal.czestochowa.pl/wfs2464_egib/service.svc/get"
+version = "2.0.0"
+srs_name = "urn:ogc:def:crs:EPSG::2180"
+# Sprawdzone na danych: pierwsza współrzędna 318–335 tys. (północ), druga 500–516 tys. (wschód)
+axis_order = "north_east"
+page_size = 5000
+max_parallel_requests = 2
+# Usługa wymaga deklaracji prefiksu gmgml z nazw typów
+namespaces = "xmlns(gmgml,http://www.intergraph.com/geomedia/gml)"
+
+# sort_by jest wymagane: bez stałej kolejności stronicowanie STARTINDEX może gubić lub powtarzać obiekty
+[[wfs.layers]]
+name = "dzialki"
+title = "Działki"
+type_name = "gmgml:dzialki"
+target = "dzialka"
+sort_by = "ID_DZIALKI"
+
+[[wfs.layers]]
+name = "budynki"
+title = "Budynki"
+type_name = "gmgml:budynki"
+target = "budynek"
+sort_by = "ID_BUDYNKU"
+
+# Plik planu ogólnego gminy (GML, schemat APP 2.0); ścieżkę pliku podaje się przy imporcie
+[plan]
+# srsName http://www.opengis.net/def/crs/EPSG/0/2177, sprawdzone na danych: najpierw północ (ok. 5,63 mln)
+axis_order = "north_east"
