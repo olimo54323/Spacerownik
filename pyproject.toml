@@ -15,6 +15,7 @@ dependencies = [
     "uvicorn>=0.54",
     "psycopg[binary,pool]>=3.3",
     "pydantic-settings>=2.16",
+    "pyproj>=3.8",
 ]
 
 [project.optional-dependencies]
