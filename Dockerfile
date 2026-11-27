@@ -11,6 +11,8 @@ WORKDIR /app
 COPY pyproject.toml README.md LICENSE ./
 COPY src ./src
 RUN pip install --no-cache-dir .
+# Konfiguracja źródeł importera (spacerownik-import); po instalacji, żeby jej zmiana nie powtarzała pip install
+COPY sources.toml ./
 
 # Aplikacja nie działa jako root
 RUN useradd --create-home spacerownik

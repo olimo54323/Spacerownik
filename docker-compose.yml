@@ -12,6 +12,9 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Ustaw POSTGRES_PASSWORD w pliku .env}
     ports:
       - "${APP_PORT:-8000}:8000"
+    volumes:
+      # Cache WFS i pliki do importu z komputera: spacerownik-import w kontenerze czyta i zapisuje data/cache
+      - ./data:/app/data
     depends_on:
       db:
         condition: service_healthy

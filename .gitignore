@@ -31,6 +31,7 @@ CLAUDE.local.md
 # Dane pobierane i pośrednie (próbka w data/sample/ jest w repozytorium)
 data/cache/
 data/raw/
+data/e2e/
 
 # Dokumentacja zbudowana przez Zensical i OpenAPI eksportowane w workflow Dokumentacja
 site/
