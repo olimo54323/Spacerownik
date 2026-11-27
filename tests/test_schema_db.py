@@ -1,0 +1,51 @@
+"""Testy schematu bazy (sql/schema.sql) na prawdziwej bazie PostGIS."""
+
+import psycopg
+import pytest
+
+from spacerownik.config import get_settings
+
+pytestmark = pytest.mark.db
+
+# Tabele danych zgodne z GeoBench i ich kolumny geometrii
+EXPECTED_GEOMETRY_COLUMNS = {
+    ("akt_planowania", "zasieg"),
+    ("budynek", "geom"),
+    ("dzialka", "geom"),
+    ("strefa_planistyczna", "geom"),
+    ("regulacja", "geom"),
+}
+
+MISSING_SCHEMA_HINT = "Brak schematu w bazie (stary wolumen?). Odtwórz bazę: docker compose down -v, up -d"
+
+
+@pytest.fixture
+def connection(database):
+    """Połączenie z bazą; zmiany wprowadzone w teście są wycofywane."""
+    with psycopg.connect(get_settings().conninfo) as conn:
+        yield conn
+        conn.rollback()
+
+
+def test_data_tables_have_multipolygon_geometry_in_epsg_2180(connection):
+    # geometry_columns to widok PostGIS z opisem każdej kolumny geometrii: tabela, kolumna, typ i SRID
+    rows = connection.execute(
+        "SELECT f_table_name, f_geometry_column, type, srid FROM geometry_columns WHERE f_table_schema = 'public'"
+    ).fetchall()
+
+    assert {(table, column) for table, column, _, _ in rows} == EXPECTED_GEOMETRY_COLUMNS, MISSING_SCHEMA_HINT
+    assert all(geometry_type == "MULTIPOLYGON" and srid == 2180 for _, _, geometry_type, srid in rows)
+
+
+def test_own_schema_exists(connection):
+    row = connection.execute("SELECT 1 FROM information_schema.schemata WHERE schema_name = 'spacerownik'").fetchone()
+
+    assert row is not None, MISSING_SCHEMA_HINT
+
+
+def test_parcel_identifier_is_unique(connection):
+    insert = "INSERT INTO dzialka (id_dzialki) VALUES (%s)"
+    connection.execute(insert, ("246401_1.0001.1",))
+
+    with pytest.raises(psycopg.errors.UniqueViolation):
+        connection.execute(insert, ("246401_1.0001.1",))

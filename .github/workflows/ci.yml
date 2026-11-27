@@ -60,6 +60,10 @@ jobs:
       - name: Formatowanie (ruff)
         run: ruff format --check .
 
+      # Serwis startuje przed pobraniem repozytorium, więc schematu nie da się podmontować jak w compose
+      - name: Schemat bazy
+        run: docker exec -i ${{ job.services.db.id }} psql -v ON_ERROR_STOP=1 -U spacerownik -d spacerownik < sql/schema.sql
+
       - name: Testy
         run: pytest --junitxml=test-results/junit.xml
 
