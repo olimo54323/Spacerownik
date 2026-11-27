@@ -14,7 +14,8 @@ Kod źródłowy: [github.com/olimo54323/Spacerownik](https://github.com/olimo543
 ## Dokumentacja
 
 - [Instrukcja programisty](developer.md) – wymagania, konfiguracja, Docker, środowisko Pythona, testy, lint.
-- [Import danych](import.md) – pobieranie WFS do cache, import do bazy i planu ogólnego, raport, kontrola wyników.
+- [Import danych](import.md) – pobieranie WFS do cache, import do bazy i planu ogólnego, raport, kontrola wyników,
+  inicjalne zasilenie pustej bazy z aplikacji.
 - [Instrukcja użytkownika](user-guide.md) – korzystanie z aplikacji w przeglądarce.
 - [Opis API](api.md) – endpointy HTTP, kody odpowiedzi, plik OpenAPI.
 - [Referencja API](reference.md) – moduły, klasy i funkcje pakietu `spacerownik` generowane z docstringów.

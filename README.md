@@ -27,6 +27,8 @@ kolumny, klucze i ograniczenia SRID), a importery są przeniesieniem na Pythona 
 - Import do bazy komendą `spacerownik-import`: działki i budynki z WFS EGiB, punkty adresowe z WFS EMUiA (pobierane
   stronami do cache na dysku, z równoległymi żądaniami i ponawianiem) oraz plan ogólny z pliku GML; zapis przez
   `COPY` z odbudową indeksów GiST i raportem odrzuconych obiektów i naprawionych geometrii.
+- Inicjalne zasilenie pustej bazy przez samą aplikację: przy starcie (`SPACEROWNIK_INITIAL_IMPORT=true`) albo
+  na żądanie (`POST /api/import/initial`), w tle, z postępem pod `GET /api/import/status`.
 - Konfiguracja źródeł w `sources.toml` (usługi, warstwy, układ, jawna kolejność osi).
 - Testy jednostkowe, testy na bazie PostGIS i testy e2e aplikacji oraz importu w Docker Compose uruchamiane
   w GitHub Actions.
@@ -57,7 +59,9 @@ docker compose exec app spacerownik-import load powiat-2464
 docker compose exec app spacerownik-import load emuia-2464011
 ```
 
-Plan ogólny i pozostałe opcje: [Import danych](docs/import.md).
+Zamiast tych komend można ustawić w `.env` `SPACEROWNIK_INITIAL_IMPORT=true`: aplikacja przy starcie sama zasili
+pustą bazę (postęp: <http://localhost:8000/api/import/status>). Plan ogólny i pozostałe opcje:
+[Import danych](docs/import.md).
 
 ## Dokumentacja
 

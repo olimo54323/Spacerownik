@@ -153,7 +153,62 @@ Indeksy przestrzenne utworzone przez import:
 SELECT schemaname, indexname FROM pg_indexes WHERE indexdef ILIKE '%USING gist%' ORDER BY 1, 2;
 ```
 
-## 7. Konfiguracja źródeł
+## 7. Inicjalne zasilenie z aplikacji
+
+Pustą bazę może zasilić sama aplikacja: pobiera warstwy WFS, których brak w cache (warstwy z kompletnym cache
+importuje bez sieci), importuje je i na końcu plan ogólny z pliku, jeśli go podano. To te same kroki co
+`download`, `load` i `plan` z wiersza poleceń.
+
+Zasilenie działa **tylko na pustej bazie** – bez wierszy w `dzialka`, `budynek`, `spacerownik.adres_punkt`
+i `akt_planowania`. Nie nadpisze więc danych i nie wymaga uprawnień administratora. Aktualizacja zasilonej bazy
+to zawsze `spacerownik-import`.
+
+Dwa sposoby uruchomienia:
+
+- **przy starcie aplikacji** – `SPACEROWNIK_INITIAL_IMPORT=true` w `.env`. Zasilenie idzie w tle (serwer od razu
+  przyjmuje żądania) i czeka na bazę do 60 s. Przy bazie z danymi kończy się stanem `skipped` bez zmian, więc
+  ustawienie można zostawić włączone;
+- **na żądanie** – `POST /api/import/initial` (np. przycisk w interfejsie przy pustej bazie), opis w
+  [Opisie API](api.md#post-apiimportinitial).
+
+Postęp: `GET /api/import/status`.
+
+```powershell
+curl.exe -X POST http://localhost:8000/api/import/initial
+curl.exe http://localhost:8000/api/import/status
+```
+
+| Stan | Znaczenie |
+|---|---|
+| `idle` | zasilenia nie uruchamiano od startu aplikacji |
+| `running` | trwa; `step` to bieżący krok (np. `pobieranie powiat-2464/dzialki`), `pages_done`/`pages_total` – postęp pobierania stron |
+| `done` | zakończone; `results` – wynik każdej warstwy i planu (odczytane, zapisane, odrzucone, ostrzeżenia, czas) |
+| `skipped` | baza miała dane albo zasila ją inny proces aplikacji; nic nie zmieniono, powód w `message` |
+| `failed` | błąd (np. brak pliku planu, usługa WFS, baza); komunikat w `message`, szczegóły w logu kontenera |
+
+Ustawienia w `.env` (Docker Compose przekazuje je do kontenera aplikacji):
+
+| Zmienna | Domyślnie | Znaczenie |
+|---|---|---|
+| `SPACEROWNIK_INITIAL_IMPORT` | `false` | zasilenie przy starcie aplikacji |
+| `SPACEROWNIK_PLAN_FILE` | brak | plik GML planu ogólnego; brak – zasilenie tylko z usług WFS |
+| `SPACEROWNIK_PLAN_DANE_BADAWCZE` | `true` | plan zapisywany jako dane badawcze (plan nieobowiązujący) |
+| `SPACEROWNIK_CACHE_DIR` | `data/cache` | katalog cache WFS |
+| `SPACEROWNIK_SOURCES` | `sources.toml` | plik konfiguracji źródeł |
+
+Ścieżki są względne do katalogu roboczego aplikacji: w kontenerze `/app`, więc plik planu musi leżeć w `data/`
+(podmontowanym katalogu), np. `SPACEROWNIK_PLAN_FILE='data/raw/planOgolnyGminy.gml'` dla pliku
+`data\raw\planOgolnyGminy.gml` w repozytorium. Ścieżka do pliku poza `data/` w kontenerze nie istnieje.
+Apostrofy wokół wartości w `.env` są dopuszczalne.
+
+- Dwa zasilenia naraz wyklucza stan przebiegu w aplikacji i blokada doradcza PostgreSQL
+  (`pg_try_advisory_lock`), także między procesami.
+- Każda warstwa jest zatwierdzana osobno; po błędzie w połowie baza ma już część danych, więc ponowne zasilenie
+  się nie uruchomi – dokończ komendami `spacerownik-import load` i `plan`.
+- W Linuksie pobieranie w kontenerze może nie mieć prawa zapisu do `./data` (patrz [Szybki przebieg](#1-szybki-przebieg));
+  wtedy pobierz cache z komputera (`spacerownik-import download`), a zasilenie zaimportuje go bez sieci.
+
+## 8. Konfiguracja źródeł
 
 Źródła opisuje plik `sources.toml` (pola i walidacja: [Źródła danych](data-sources.md#8-plik-sourcestoml)).
 Nowa warstwa albo usługa innego powiatu to wpis w tym pliku, bez zmian w kodzie, o ile tabela docelowa

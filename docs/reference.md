@@ -54,3 +54,5 @@ Opis endpointów HTTP jest w [Opisie API](api.md).
 ::: spacerownik.importers.load
 
 ::: spacerownik.importers.cli
+
+::: spacerownik.importers.initial

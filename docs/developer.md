@@ -31,6 +31,13 @@ zmienne środowiskowe mają pierwszeństwo przed plikiem.
 | `POSTGRES_PORT` | `5434` | port bazy na komputerze (w sieci Dockera zawsze 5432) |
 | `POSTGRES_HOST` | `localhost` | host bazy dla aplikacji uruchomionej poza Dockerem |
 | `APP_PORT` | `8000` | port aplikacji na komputerze |
+| `SPACEROWNIK_INITIAL_IMPORT` | `false` | inicjalne zasilenie pustej bazy przy starcie aplikacji |
+| `SPACEROWNIK_PLAN_FILE` | brak | plik planu ogólnego dla zasilenia (w kontenerze w `data/`) |
+| `SPACEROWNIK_PLAN_DANE_BADAWCZE` | `true` | plan z zasilenia zapisywany jako dane badawcze |
+| `SPACEROWNIK_CACHE_DIR` | `data/cache` | katalog cache WFS zasilenia |
+| `SPACEROWNIK_SOURCES` | `sources.toml` | plik konfiguracji źródeł zasilenia |
+
+Zasilenie opisuje [Import danych](import.md#7-inicjalne-zasilenie-z-aplikacji).
 
 - `.env` jest w `.gitignore` i w `.dockerignore` – nie trafia do repozytorium ani do obrazu.
 - Port 5434 zamiast 5432 lub 5433, bo te bywają zajęte przez lokalne instalacje PostgreSQL.
@@ -116,6 +123,7 @@ pytest
 | bazodanowe | `db` | bazy ze schematem (`docker compose up -d db`) | lokalnie pominięte, w CI błąd |
 | e2e | `e2e` | aplikacji z bazą w Docker Compose i zmiennej `SPACEROWNIK_E2E_URL` | pominięte |
 | e2e importu | `e2e` | jak e2e oraz zmiennej `SPACEROWNIK_E2E_IMPORT=1` | pominięte |
+| e2e zasilenia | `e2e` | jak e2e, **pustej bazy** i zmiennej `SPACEROWNIK_E2E_INITIAL=1` | pominięte |
 
 Test e2e (Windows PowerShell):
 
@@ -132,6 +140,12 @@ pytest -m e2e -v
   `data/e2e/` i **zastępuje zawartość tabel działek, budynków i adresów** – dlatego działa tylko przy
   `SPACEROWNIK_E2E_IMPORT=1` (w CI). Po uruchomieniu lokalnym przywróć dane z cache:
   `spacerownik-import load powiat-2464` i `spacerownik-import load emuia-2464011`.
+- Test e2e zasilenia (`tests/e2e/test_initial_import.py`) kładzie próbki do `data/e2e/initial/` pod nazwami
+  prawdziwych źródeł i zasila bazę przez `POST /api/import/initial`. Aplikacja musi mieć w `.env`
+  `SPACEROWNIK_CACHE_DIR=data/e2e/initial/cache` i `SPACEROWNIK_PLAN_FILE=data/e2e/initial/plan_ogolny.gml`,
+  a baza musi być pusta – w praktyce uruchamiany tylko w CI.
+- `tests/conftest.py` ustawia `SPACEROWNIK_INITIAL_IMPORT=false`: testy uruchamiające `lifespan` nie zasilą bazy,
+  nawet gdy `.env` włącza zasilenie przy starcie.
 - Testy wiersza poleceń (`tests/test_cli.py`) nie łączą się z bazą ani siecią: usługa WFS jest atrapą
   (`httpx2.MockTransport`), a zapis podmieniony.
 - Fixture `database` (w `tests/conftest.py`) pomija test, gdy baza nie odpowiada; w GitHub Actions (zmienna `CI`)

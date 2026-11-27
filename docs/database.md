@@ -246,3 +246,6 @@ z SRID 2180. Cykl warstwy WFS, w jednej transakcji (jak w GeoBench):
 Błąd w trakcie wycofuje całość, więc tabela ma albo poprzednie, albo nowe dane. Plan ogólny usuwa ten sam akt
 (strefy i regulacje znikają kaskadą), wstawia nowy i dopisuje jego strefy i regulacje z odbudową indeksów;
 inne akty zostają. Komendy importu: [Import danych](import.md).
+
+Bazę bez wierszy w `dzialka`, `budynek`, `spacerownik.adres_punkt` i `akt_planowania` uznaje się za pustą: tylko
+taką może zasilić sama aplikacja ([inicjalne zasilenie](import.md#7-inicjalne-zasilenie-z-aplikacji)).
