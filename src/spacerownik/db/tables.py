@@ -1,0 +1,138 @@
+"""Opis tabel zapisywanych przez importery: nazwa ze schematem, kolumny w kolejności zapisu i kolumna geometrii.
+
+Kolumny odpowiadają polom wierszy z mapperów (egib, emuia, plan) oraz wartościom stałym importu
+(akt_planowania_oid, pobrano). Klucz techniczny oid nadaje baza, więc go tu nie ma.
+"""
+
+from dataclasses import dataclass
+
+from psycopg import sql
+
+
+@dataclass(frozen=True)
+class TableSpec:
+    schema: str
+    name: str
+    columns: tuple[str, ...]
+    geometry_column: str
+
+    @property
+    def identifier(self) -> sql.Identifier:
+        """Nazwa tabeli ze schematem, bezpiecznie cytowana w SQL."""
+        return sql.Identifier(self.schema, self.name)
+
+    @property
+    def spatial_index(self) -> sql.Identifier:
+        """Indeks GiST geometrii: ix_<tabela>_<kolumna>, jak w GeoBench; leży w schemacie tabeli."""
+        return sql.Identifier(self.schema, f"ix_{self.name}_{self.geometry_column}")
+
+
+DZIALKA = TableSpec(
+    "public",
+    "dzialka",
+    (
+        "id_dzialki",
+        "numer_dzialki",
+        "numer_obrebu",
+        "nazwa_obrebu",
+        "numer_jednostki",
+        "nazwa_gminy",
+        "pole_ewidencyjne",
+        "klasouzytki_egib",
+        "grupa_rejestrowa",
+        "data",
+        "geom",
+    ),
+    "geom",
+)
+
+BUDYNEK = TableSpec(
+    "public",
+    "budynek",
+    ("id_budynku", "rodzaj", "kondygnacje_nadziemne", "kondygnacje_podziemne", "data", "geom"),
+    "geom",
+)
+
+AKT_PLANOWANIA = TableSpec(
+    "public",
+    "akt_planowania",
+    (
+        "przestrzen_nazw",
+        "lokalny_id",
+        "tytul",
+        "tytul_alternatywny",
+        "status",
+        "obowiazuje_od",
+        "dane_badawcze",
+        "zasieg",
+    ),
+    "zasieg",
+)
+
+STREFA_PLANISTYCZNA = TableSpec(
+    "public",
+    "strefa_planistyczna",
+    (
+        "akt_planowania_oid",
+        "oznaczenie",
+        "lokalny_id",
+        "symbol",
+        "nazwa",
+        "nazwa_alternatywna",
+        "maks_nadziemna_intensywnosc_zabudowy",
+        "maks_udzial_powierzchni_zabudowy",
+        "maks_wysokosc_zabudowy",
+        "min_udzial_powierzchni_biologicznie_czynnej",
+        "status",
+        "charakter_ustalenia",
+        "obowiazuje_od",
+        "poczatek_wersji_obiektu",
+        "geom",
+    ),
+    "geom",
+)
+
+REGULACJA = TableSpec(
+    "public",
+    "regulacja",
+    (
+        "akt_planowania_oid",
+        "rodzaj",
+        "oznaczenie",
+        "lokalny_id",
+        "symbol",
+        "nazwa",
+        "status",
+        "charakter_ustalenia",
+        "obowiazuje_od",
+        "poczatek_wersji_obiektu",
+        "geom",
+    ),
+    "geom",
+)
+
+ADRES_PUNKT = TableSpec(
+    "spacerownik",
+    "adres_punkt",
+    (
+        "id_iip",
+        "id_gminy",
+        "id_miejscowosci",
+        "id_ulicy",
+        "nazwa_ulicy",
+        "numer_porzadkowy",
+        "kod_pocztowy",
+        "data",
+        "aktualnosc",
+        "pobrano",
+        "geom",
+    ),
+    "geom",
+)
+
+MIEJSCOWOSC = TableSpec(
+    "spacerownik",
+    "miejscowosc",
+    ("id_miejscowosci", "nazwa_miejscowosci", "id_gminy", "aktualnosc", "pobrano", "geom"),
+    "geom",
+)

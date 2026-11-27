@@ -116,3 +116,42 @@ CREATE UNIQUE INDEX ix_dzialka_id_dzialki ON dzialka (id_dzialki);
 CREATE UNIQUE INDEX ix_strefa_planistyczna_akt_planowania_oid_oznaczenie ON strefa_planistyczna (akt_planowania_oid, oznaczenie);
 
 CREATE UNIQUE INDEX ix_regulacja_akt_planowania_oid_oznaczenie ON regulacja (akt_planowania_oid, oznaczenie);
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- Własne tabele Spacerownika (schemat spacerownik); w GeoBench ich nie ma.
+-- Nazwy zawsze ze schematem: search_path tego skryptu wskazuje tylko public.
+-- ---------------------------------------------------------------------------------------------------------------
+
+-- Miejscowości z WFS EMUiA; poprawna nazwa do wyświetlania (w punktach adresowych jest literówka)
+CREATE TABLE spacerownik.miejscowosc (
+    id_miejscowosci character varying(7) NOT NULL,
+    nazwa_miejscowosci character varying(100),
+    id_gminy character varying(7),
+    aktualnosc timestamp without time zone,
+    -- Czas pobrania danych z usługi (utworzenia cache), a nie importu
+    pobrano timestamp with time zone NOT NULL,
+    geom geometry(Point,2180),
+    CONSTRAINT pk_miejscowosc PRIMARY KEY (id_miejscowosci),
+    CONSTRAINT ck_miejscowosc_geom_srid CHECK (ST_SRID(geom) = 2180)
+);
+
+-- Punkty adresowe z WFS EMUiA; nazwa miejscowości przez id_miejscowosci (kod TERYT SIMC) z tabeli miejscowosc.
+-- Bez klucza obcego do miejscowosc: warstwy można importować w dowolnej kolejności
+CREATE TABLE spacerownik.adres_punkt (
+    id_iip uuid NOT NULL,
+    id_gminy character varying(7),
+    id_miejscowosci character varying(7),
+    id_ulicy character varying(5),
+    nazwa_ulicy text,
+    -- Tekst, nie liczba: bywa "53/55" albo "12A"
+    numer_porzadkowy character varying(50) NOT NULL,
+    kod_pocztowy character varying(20),
+    data date,
+    aktualnosc timestamp without time zone,
+    pobrano timestamp with time zone NOT NULL,
+    geom geometry(Point,2180) NOT NULL,
+    CONSTRAINT pk_adres_punkt PRIMARY KEY (id_iip),
+    CONSTRAINT ck_adres_punkt_geom_srid CHECK (ST_SRID(geom) = 2180)
+);
+
+CREATE INDEX ix_adres_punkt_id_ulicy_numer_porzadkowy ON spacerownik.adres_punkt (id_ulicy, numer_porzadkowy);

@@ -43,6 +43,15 @@ def test_own_schema_exists(connection):
     assert row is not None, MISSING_SCHEMA_HINT
 
 
+def test_own_address_tables_have_point_geometry_in_epsg_2180(connection):
+    rows = connection.execute(
+        "SELECT f_table_name, f_geometry_column, type, srid FROM geometry_columns WHERE f_table_schema = 'spacerownik'"
+    ).fetchall()
+    expected = {("adres_punkt", "geom", "POINT", 2180), ("miejscowosc", "geom", "POINT", 2180)}
+
+    assert set(rows) == expected, MISSING_SCHEMA_HINT
+
+
 def test_parcel_identifier_is_unique(connection):
     insert = "INSERT INTO dzialka (id_dzialki) VALUES (%s)"
     connection.execute(insert, ("246401_1.0001.1",))
