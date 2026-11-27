@@ -16,6 +16,8 @@ dependencies = [
     "psycopg[binary,pool]>=3.3",
     "pydantic-settings>=2.16",
     "pyproj>=3.8",
+    "lxml>=6.1",
+    "shapely>=2.2",
 ]
 
 [project.optional-dependencies]
