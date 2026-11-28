@@ -1,0 +1,211 @@
+"""Test e2e mapy: interfejs WWW, kafelki, wyszukiwarka i panel działki w aplikacji z Docker Compose.
+
+Adres aplikacji podaje zmienna SPACEROWNIK_E2E_URL; bez niej moduł jest pomijany. Testy interfejsu nie
+potrzebują danych. Testy API działają na próbkach z tests/data (zasilenie albo import w CI); przy bazie bez
+próbek (pustej albo z prawdziwymi danymi) są pomijane.
+"""
+
+import json
+import os
+import urllib.error
+import urllib.parse
+import urllib.request
+
+import pytest
+
+from spacerownik.queries.tiles import tile_for
+
+pytestmark = pytest.mark.e2e
+
+BASE_URL = os.environ.get("SPACEROWNIK_E2E_URL", "").rstrip("/")
+if not BASE_URL:
+    pytest.skip(
+        "Brak SPACEROWNIK_E2E_URL – test e2e wymaga aplikacji uruchomionej przez docker compose",
+        allow_module_level=True,
+    )
+
+# Wartości z próbek tests/data: wfs_dzialki.gml, wfs_budynki.gml, wfs_punkty_adresowe.gml, plan_ogolny.gml
+PARCEL_ID = "246401_1.9999.1"
+BUILDING_ID = "246401_1.9999.1_BUD"
+ZONE_ID = "1POG-1SU"
+REGULATION_ID = "1POG-1OUZ"
+
+
+def _get(path: str, **params: str) -> tuple[int, bytes, str]:
+    """GET pod adresem aplikacji: kod HTTP, treść i typ treści (także dla odpowiedzi z kodem błędu)."""
+    url = BASE_URL + path + ("?" + urllib.parse.urlencode(params) if params else "")
+    try:
+        with urllib.request.urlopen(url, timeout=10) as response:
+            return response.status, response.read(), response.headers.get("Content-Type", "")
+    except urllib.error.HTTPError as error:
+        # urlopen zgłasza wyjątek dla kodów 4xx/5xx; zwracamy je jak zwykłą odpowiedź
+        return error.code, error.read(), error.headers.get("Content-Type", "")
+
+
+def _json(path: str, **params: str):
+    status, body, _ = _get(path, **params)
+    assert status == 200, f"{path} {params}: {status} {body!r}"
+    return json.loads(body)
+
+
+@pytest.fixture(scope="module")
+def samples() -> None:
+    """Próbki w bazie: bez działki i strefy z próbek testy API są pomijane (pusta baza albo prawdziwe dane)."""
+    parcel_status = _get("/api/parcel", id=PARCEL_ID)[0]
+    zone_status = _get("/api/zone", id=ZONE_ID)[0]
+    if (parcel_status, zone_status) != (200, 200):
+        pytest.skip(
+            f"Brak próbek w bazie (działka: {parcel_status}, strefa: {zone_status}) – testy wymagają bazy z próbek"
+        )
+
+
+# --- interfejs WWW (bez danych) ---
+
+
+def test_index_page_loads_map_module():
+    status, body, content_type = _get("/")
+
+    assert status == 200
+    assert content_type.startswith("text/html")
+    page = body.decode("utf-8")
+    assert '<script type="module" src="app.js">' in page
+    assert 'id="map"' in page
+
+
+@pytest.mark.parametrize(
+    ("path", "expected_type"),
+    [
+        ("/app.js", "text/javascript"),
+        ("/style.css", "text/css"),
+        ("/vendor/maplibre-gl/maplibre-gl.css", "text/css"),
+        # Moduły ES przeglądarka ładuje tylko z typem JavaScript, także worker MapLibre
+        ("/vendor/maplibre-gl/maplibre-gl.mjs", "text/javascript"),
+        ("/vendor/maplibre-gl/maplibre-gl-worker.mjs", "text/javascript"),
+    ],
+)
+def test_interface_files_are_served_with_content_type(path, expected_type):
+    status, body, content_type = _get(path)
+
+    assert status == 200, path
+    assert content_type.startswith(expected_type), f"{path}: {content_type}"
+    assert body
+
+
+def test_unknown_api_path_is_not_answered_with_page():
+    status, _, content_type = _get("/api/brak-takiego-endpointu")
+
+    assert status == 404
+    assert not content_type.startswith("text/html")
+
+
+# --- wyszukiwarka ---
+
+
+def test_quick_search_finds_address(samples):
+    results = _json("/api/search", q="testowa 1")
+
+    addresses = [result for result in results if result["kind"] == "adres"]
+    assert addresses, results
+    assert 18 < addresses[0]["lon"] < 20 and 50 < addresses[0]["lat"] < 51
+
+
+def test_quick_search_in_plan_tab_finds_zone_with_symbol(samples):
+    results = _json("/api/search", q="1su", kind="pog")
+
+    assert [(result["kind"], result["id"], result["symbol"]) for result in results] == [("strefa", ZONE_ID, "SU")]
+
+
+def test_detail_search_finds_parcel_by_number(samples):
+    results = _json("/api/search/dzialka", numer="1")
+
+    assert [result["id"] for result in results] == [PARCEL_ID]
+
+
+def test_detail_search_finds_building_by_identifier(samples):
+    results = _json("/api/search/budynek", id=BUILDING_ID)
+
+    assert [result["id"] for result in results] == [BUILDING_ID]
+
+
+def test_detail_search_finds_zone_by_profile_from_plan_file(samples):
+    # Drugi profil podstawowy strefy 1SU występuje tylko w pliku planu, więc sprawdza import profili
+    results = _json("/api/search/pog", profil_podstawowy="KPT-MPZP-UHD")
+
+    assert [result["id"] for result in results] == [ZONE_ID]
+
+
+def test_detail_search_rejects_unknown_field(samples):
+    status, _, _ = _get("/api/search/pog", profil="KPT-MPZP-U")
+
+    assert status == 422
+
+
+def test_dictionaries_list_symbols_and_profiles(samples):
+    symbols = {entry["value"] for entry in _json("/api/dictionary/symbole_stref")}
+    basic = {entry["value"]: entry["label"] for entry in _json("/api/dictionary/profile_podstawowe")}
+    additional = {entry["value"] for entry in _json("/api/dictionary/profile_dodatkowe")}
+
+    assert {"SU", "SK"} <= symbols
+    assert basic["KPT-MPZP-UHD"] == "teren usług handlu detalicznego"
+    assert "KPT-MPZP-ZP" in additional
+
+
+# --- panel i obiekty planu ---
+
+
+def test_parcel_details_and_parcel_at_point(samples):
+    [found] = _json("/api/search/dzialka", id=PARCEL_ID)
+
+    details = _json("/api/parcel", id=PARCEL_ID)
+    at_point = _json("/api/parcels/at", lon=str(found["lon"]), lat=str(found["lat"]))
+
+    assert details["parcel"]["id_dzialki"] == PARCEL_ID
+    assert details["parcel"]["geometry"]["type"] in ("Polygon", "MultiPolygon")
+    assert BUILDING_ID in [building["id_budynku"] for building in details["buildings"]]
+    assert at_point["id_dzialki"] == PARCEL_ID
+
+
+def test_zone_has_profiles_from_plan_file(samples):
+    zone = _json("/api/zone", id=ZONE_ID)
+
+    assert (zone["oznaczenie"], zone["symbol"]) == ("1SU", "SU")
+    assert "teren usług handlu detalicznego" in zone["profile_podstawowe"]
+    assert zone["profile_dodatkowe"] == ["teren zieleni urządzonej"]
+    assert zone["geometry"]
+
+
+def test_regulation_by_local_identifier(samples):
+    regulation = _json("/api/regulation", id=REGULATION_ID)
+
+    assert (regulation["oznaczenie"], regulation["rodzaj"]) == ("1OUZ", "ObszarUzupelnieniaZabudowy")
+
+
+@pytest.mark.parametrize(("path", "detail"), [("/api/zone", "Brak strefy"), ("/api/regulation", "Brak regulacji")])
+def test_missing_plan_object_is_not_found(samples, path, detail):
+    status, body, _ = _get(path, id="1POG-BRAK")
+
+    assert status == 404
+    assert json.loads(body)["detail"].startswith(detail)
+
+
+# --- kafelki ---
+
+
+def test_tiles_over_samples_have_content(samples):
+    [parcel] = _json("/api/search/dzialka", id=PARCEL_ID)
+    [zone] = _json("/api/search", q="1su", kind="pog")
+
+    for layer, result, z in (("dzialki", parcel, 16), ("budynki", parcel, 16), ("strefy", zone, 12)):
+        x, y = tile_for(result["lon"], result["lat"], z)
+        status, body, content_type = _get(f"/api/tiles/{layer}/{z}/{x}/{y}.pbf")
+
+        assert status == 200, f"{layer} {z}/{x}/{y}: {status}"
+        assert content_type.startswith("application/vnd.mapbox-vector-tile")
+        assert body
+
+
+def test_tile_without_objects_is_empty(samples):
+    status, body, _ = _get("/api/tiles/dzialki/16/0/0.pbf")
+
+    assert status == 204
+    assert body == b""
