@@ -1,4 +1,4 @@
-// Interfejs mapy 2D Spacerownika: warstwy wektorowe z /api/tiles, wyszukiwarka i panel działki lub budynku.
+// Interfejs mapy Spacerownika (2D i widok 3D budynków): warstwy wektorowe z /api/tiles, wyszukiwarka i panel działki lub budynku.
 // Zwykły moduł ES bez budowania; MapLibre 6 (tylko ES) leży w vendor/ i sam ładuje swój worker obok siebie.
 import * as maplibregl from "./vendor/maplibre-gl/maplibre-gl.mjs";
 
@@ -25,6 +25,16 @@ const IMPORT_POLL_MS = 2000;
 
 // Poziom minimalny warstwy jak w spacerownik.queries.tiles – poniżej API zwraca pusty kafelek
 const TILE_LAYERS = { strefy: 10, regulacje: 12, dzialki: 14, budynki: 14 };
+
+// Widok 3D: bryły budynków o wysokości z kafelka (atrybuty wysokosc i zrodlo_wysokosci) na mapie pochylonej o PITCH_3D
+const BUILDING_3D_LAYER = "budynki-3d";
+const PITCH_3D = 55;
+// Wysokość budynku bez przeliczonej wysokości, jak DEFAULT_HEIGHT_M w spacerownik.db.heights
+const FALLBACK_HEIGHT_M = 3;
+const BUILDING_3D_COLORS = { lod1: "#9c7b62", domyslna: "#e08a3c" };
+const BUILDING_3D_NO_HEIGHT_COLOR = "#a0a0a0";
+const SELECTED_COLOR = "#d1495b";
+const VIEW_3D_KEY = "spacerownik.view3d";
 
 // Symbole stref planu ogólnego (rozporządzenie w sprawie planu ogólnego gminy)
 const ZONES = {
@@ -154,11 +164,30 @@ function zoneColorExpression() {
   return expression;
 }
 
+/** Kolor bryły według źródła wysokości; wybrany budynek (panel) w kolorze podświetlenia. */
+function building3dColor(selectedId) {
+  return [
+    "case",
+    ["==", ["get", "id_budynku"], selectedId ?? ""],
+    SELECTED_COLOR,
+    [
+      "match",
+      ["get", "zrodlo_wysokosci"],
+      "lod1",
+      BUILDING_3D_COLORS.lod1,
+      "domyslna",
+      BUILDING_3D_COLORS.domyslna,
+      BUILDING_3D_NO_HEIGHT_COLOR,
+    ],
+  ];
+}
+
 function createMap() {
   return new maplibregl.Map({
     container: "map",
     center: CENTER,
     zoom: START_ZOOM,
+    pitch: view3d ? PITCH_3D : 0,
     maxZoom: 20,
     style: {
       version: 8,
@@ -221,6 +250,20 @@ function createMap() {
           paint: { "line-color": "#5e4636", "line-width": 0.6 },
         },
         {
+          // Widoczna zamiast budynki-fill i budynki-line w widoku 3D (applyBuildingView); podstawa na poziomie 0
+          id: BUILDING_3D_LAYER,
+          type: "fill-extrusion",
+          source: "budynki",
+          "source-layer": "budynki",
+          layout: { visibility: "none" },
+          paint: {
+            "fill-extrusion-color": building3dColor(null),
+            "fill-extrusion-height": ["coalesce", ["get", "wysokosc"], FALLBACK_HEIGHT_M],
+            "fill-extrusion-base": 0,
+            "fill-extrusion-opacity": 0.85,
+          },
+        },
+        {
           id: "wybor-fill",
           type: "fill",
           source: "wybor",
@@ -238,11 +281,19 @@ function createMap() {
 }
 
 let map;
+// Widok 3D budynków (zapamiętany między wizytami)
+let view3d = localStorage.getItem(VIEW_3D_KEY) === "1";
 
-/** Podświetla obiekty (geometrie GeoJSON z API); pusta lista czyści wybór. */
+/** Podświetla obiekty (geometrie GeoJSON z API); pusta lista czyści wybór, także wybrany budynek w 3D. */
 function highlight(...geometries) {
   const features = geometries.filter(Boolean).map((geometry) => ({ type: "Feature", geometry, properties: {} }));
   map.getSource("wybor").setData({ type: "FeatureCollection", features });
+  selectBuilding(null);
+}
+
+/** Wybrany budynek w widoku 3D: płaskie podświetlenie chowa się pod bryłami, więc bryła dostaje kolor wyboru. */
+function selectBuilding(id) {
+  if (map.getLayer(BUILDING_3D_LAYER)) map.setPaintProperty(BUILDING_3D_LAYER, "fill-extrusion-color", building3dColor(id));
 }
 
 function bounds(geometry) {
@@ -261,13 +312,42 @@ function reloadTiles() {
   }
 }
 
+/** Budynki płaskie albo bryły 3D – zależnie od przełącznika „Budynki” i widoku 3D. */
+function applyBuildingView() {
+  const visible = document.querySelector('[data-layer="budynki"]').checked;
+  const show = (ids, on) => ids.forEach((id) => map.setLayoutProperty(id, "visibility", on ? "visible" : "none"));
+  show(LAYER_GROUPS.budynki, visible && !view3d);
+  show([BUILDING_3D_LAYER], visible && view3d);
+  $("height-legend").hidden = !view3d;
+}
+
+function setView3d(enabled) {
+  view3d = enabled;
+  localStorage.setItem(VIEW_3D_KEY, enabled ? "1" : "0");
+  applyBuildingView();
+  // Powrót do 2D prostuje też obrót mapy (północ u góry)
+  map.easeTo(enabled ? { pitch: PITCH_3D } : { pitch: 0, bearing: 0 });
+}
+
 function setupLayerToggles() {
   for (const input of document.querySelectorAll("[data-layer]")) {
     input.addEventListener("change", () => {
+      if (input.dataset.layer === "budynki") return applyBuildingView();
       const visibility = input.checked ? "visible" : "none";
       for (const id of LAYER_GROUPS[input.dataset.layer]) map.setLayoutProperty(id, "visibility", visibility);
     });
   }
+  const toggle3d = $("view-3d");
+  toggle3d.checked = view3d;
+  toggle3d.addEventListener("change", () => setView3d(toggle3d.checked));
+  $("height-legend").replaceChildren(
+    ...[
+      [BUILDING_3D_COLORS.lod1, `z ${HEIGHT_SOURCES.lod1}`],
+      [BUILDING_3D_COLORS.domyslna, HEIGHT_SOURCES.domyslna],
+      [BUILDING_3D_NO_HEIGHT_COLOR, `brak wysokości (${FALLBACK_HEIGHT_M} m)`],
+    ].map(([color, label]) => el("li", {}, el("span", { class: "swatch", style: `background:${color}` }), label)),
+  );
+  applyBuildingView();
   $("legend").replaceChildren(
     ...Object.entries(ZONES).map(([symbol, [name, color]]) =>
       el("li", {}, el("span", { class: "swatch", style: `background:${color}` }), `${symbol} – ${name}`),
@@ -408,6 +488,7 @@ function showBuilding(id, { lngLat, parcelId, address } = {}) {
   return showInPanel(async () => {
     const building = await api(API.building, { id });
     highlight(building.geometry);
+    selectBuilding(building.id_budynku);
     return [
       el("h2", {}, "Budynek"),
       rows([
@@ -489,8 +570,10 @@ function showRegulation(id, { fit = false, parcelId, address } = {}) {
 
 
 function onMapClick(event) {
-  const visible = map.getLayoutProperty("budynki-fill", "visibility") !== "none";
-  const [building] = visible ? map.queryRenderedFeatures(event.point, { layers: ["budynki-fill"] }) : [];
+  // W widoku 3D kliknięcie trafia w bryłę (także jej ścianę), w 2D – w obrys
+  const layer = view3d ? BUILDING_3D_LAYER : "budynki-fill";
+  const visible = map.getLayoutProperty(layer, "visibility") !== "none";
+  const [building] = visible ? map.queryRenderedFeatures(event.point, { layers: [layer] }) : [];
   if (building?.properties.id_budynku) showBuilding(building.properties.id_budynku, { lngLat: event.lngLat });
   else showParcelAt(event.lngLat);
 }
@@ -972,12 +1055,15 @@ function start() {
     );
     return;
   }
-  map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-left");
+  // Kompas z pochyleniem: po obróceniu mapy w 3D kliknięcie przywraca północ u góry
+  map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "top-left");
   map.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-right");
   map.on("load", setupLayerToggles);
   map.on("click", onMapClick);
   map.on("mouseenter", "budynki-fill", () => (map.getCanvas().style.cursor = "pointer"));
   map.on("mouseleave", "budynki-fill", () => (map.getCanvas().style.cursor = ""));
+  map.on("mouseenter", BUILDING_3D_LAYER, () => (map.getCanvas().style.cursor = "pointer"));
+  map.on("mouseleave", BUILDING_3D_LAYER, () => (map.getCanvas().style.cursor = ""));
   map.on("error", (event) => console.warn("MapLibre:", event.error?.message ?? event));
   $("banner-action").addEventListener("click", startImport);
   setupSearch();

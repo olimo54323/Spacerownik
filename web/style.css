@@ -194,6 +194,9 @@ body { display: flex; flex-direction: column; }
 .legend li { display: flex; align-items: center; gap: 6px; margin: 2px 0; }
 .legend .swatch { width: 14px; height: 14px; flex: none; border: 1px solid rgb(0 0 0 / 25%); }
 
+/* Przełącznik widoku 3D oddzielony od przełączników warstw */
+.layers .view-3d { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
+
 /* Wąski ekran: panel pod mapą */
 @media (max-width: 760px) {
   .bar h1 { display: none; }

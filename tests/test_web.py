@@ -9,6 +9,8 @@ from fastapi.testclient import TestClient
 
 from spacerownik.api import map as map_api
 from spacerownik.api.app import app, mount_web
+from spacerownik.db.heights import DEFAULT_HEIGHT_M
+from spacerownik.queries.tiles import LAYERS, TileLayer
 
 WEB = Path(__file__).parents[1] / "web"
 VENDOR = WEB / "vendor" / "maplibre-gl"
@@ -102,3 +104,27 @@ def test_building_panel_shows_height_fields_of_api_and_known_sources():
         assert f"building.{field}" in script and f"b.{field}" in script
     # Źródła wysokości jak w ograniczeniu CHECK tabeli spacerownik.budynek_wysokosc
     assert re.search(r"lod1: \"", script) and re.search(r"domyslna: \"", script)
+
+
+def test_3d_building_layer_reads_attributes_present_in_building_tiles():
+    script = (WEB / "app.js").read_text(encoding="utf-8")
+    # Nazwa atrybutu to alias (… AS wysokosc) albo nazwa kolumny (t.rodzaj)
+    attributes = {part.split()[-1].removeprefix("t.") for part in LAYERS[TileLayer.BUDYNKI].attributes.split(",")}
+
+    used = set(re.findall(r'\["get", "([a-z_]+)"\]', script))
+
+    assert {"id_budynku", "wysokosc", "zrodlo_wysokosci"} <= used
+    for name in used - {"symbol"}:  # symbol to atrybut warstwy stref
+        assert name in attributes, name
+
+
+def test_3d_view_toggle_and_height_legend_exist_with_fallback_height_as_in_database():
+    index = (WEB / "index.html").read_text(encoding="utf-8")
+    script = (WEB / "app.js").read_text(encoding="utf-8")
+
+    for element_id in ("view-3d", "height-legend"):
+        assert f'id="{element_id}"' in index
+        assert f'$("{element_id}")' in script
+    assert '"fill-extrusion"' in script
+    # Bryła budynku bez wysokości ma tyle, ile przeliczenie daje bez danych LoD1
+    assert re.search(r"const FALLBACK_HEIGHT_M = ([\d.]+);", script).group(1) == f"{DEFAULT_HEIGHT_M:g}"
