@@ -1,7 +1,7 @@
 """Test e2e importu: spacerownik-import w kontenerze aplikacji (Docker Compose) zapisuje próbki do bazy.
 
-Cache z próbkami WFS, plik źródeł i plik planu leżą w data/e2e/, który compose montuje w kontenerze jako
-/app/data/e2e. Import zastępuje zawartość tabel działek, budynków i adresów, dlatego test działa tylko przy
+Cache z próbkami WFS, plik źródeł, plik planu i arkusz LoD1 leżą w data/e2e/, który compose montuje w kontenerze jako
+/app/data/e2e. Import zastępuje zawartość tabel działek, budynków, adresów i brył, dlatego test działa tylko przy
 SPACEROWNIK_E2E_IMPORT=1 (w CI); lokalnie skasowałby zaimportowane dane.
 """
 
@@ -78,7 +78,7 @@ PAGES = {
 
 @pytest.fixture(scope="module")
 def workdir():
-    """Katalog tego przebiegu w data/e2e: plik źródeł, cache próbek i plik planu; usuwany po testach.
+    """Katalog tego przebiegu w data/e2e: plik źródeł, cache próbek, plik planu i arkusz LoD1; usuwany po testach.
 
     Zwraca ścieżkę tego katalogu w kontenerze (względną do /app).
     """
@@ -89,6 +89,7 @@ def workdir():
         local.chmod(0o755)
         (local / "sources.toml").write_text(SOURCES, encoding="utf-8")
         shutil.copyfile(SAMPLES / "plan_ogolny.gml", local / "plan_ogolny.gml")
+        shutil.copyfile(SAMPLES / "citygml_lod1.gml", local / "citygml_lod1.gml")
         source = load_sources(local / "sources.toml").wfs_source("e2e")
         cache = WfsCache(local / "cache")
         for layer in source.layers:
@@ -161,6 +162,35 @@ def test_plan_is_imported_as_research_data(workdir):
         (PRZESTRZEN_NAZW,),
     )
     assert rows == [(True, 2)]
+
+
+def _heights() -> list[tuple]:
+    return _query("SELECT zrodlo, count(*) FROM spacerownik.budynek_wysokosc GROUP BY zrodlo ORDER BY zrodlo")
+
+
+def test_citygml_sheet_is_imported_and_heights_are_refreshed(workdir):
+    # Bez --sources: sekcja [citygml] (kolejność osi) z pliku źródeł w obrazie
+    result = _import("citygml", f"{workdir}/citygml_lod1.gml")
+    heights = _import("heights")
+
+    assert result.returncode == 0, result.stderr
+    assert "citygml citygml_lod1.gml (arkuszy: 1)" in result.stdout
+    assert "zapisane 4" in result.stdout
+    # Budynki 1 i 2 próbki EGiB mają bryły, budynek 3 dostaje wysokość domyślną
+    assert "wysokości budynków: z LoD1 2, domyślne 1" in result.stdout
+    assert _query("SELECT count(*) FROM spacerownik.budynek_lod1") == [(4,)]
+    assert _heights() == [("domyslna", 1), ("lod1", 2)]
+    # Samo przeliczenie daje to samo
+    assert heights.returncode == 0, heights.stderr
+    assert "wysokości budynków: z LoD1 2, domyślne 1" in heights.stdout
+
+
+def test_missing_citygml_path_is_reported_and_keeps_solids(workdir):
+    result = _import("citygml", f"{workdir}/brak.gml")
+
+    assert result.returncode == 1
+    assert "Brak pliku ani katalogu CityGML" in result.stderr
+    assert _query("SELECT count(*) FROM spacerownik.budynek_lod1") == [(4,)]
 
 
 def test_missing_cache_is_reported_by_exit_code(workdir):

@@ -98,6 +98,14 @@ def test_unknown_api_path_is_not_answered_with_page():
     assert not content_type.startswith("text/html")
 
 
+def test_interface_has_3d_view_toggle_and_building_extrusion_layer():
+    page = _get("/")[1].decode("utf-8")
+    script = _get("/app.js")[1].decode("utf-8")
+
+    assert 'id="view-3d"' in page and 'id="height-legend"' in page
+    assert '"budynki-3d"' in script and '"fill-extrusion"' in script
+
+
 # --- wyszukiwarka ---
 
 
@@ -180,6 +188,18 @@ def test_regulation_by_local_identifier(samples):
     assert (regulation["oznaczenie"], regulation["rodzaj"]) == ("1OUZ", "ObszarUzupelnieniaZabudowy")
 
 
+def test_building_heights_from_lod1_sample_in_panel_and_data_status(samples):
+    # Bryły z tests/data/citygml_lod1.gml (zasilenie albo import citygml w CI): A ma obrys budynku 1
+    building = _json("/api/building", id=BUILDING_ID)
+    [on_parcel] = [b for b in _json("/api/parcel", id=PARCEL_ID)["buildings"] if b["id_budynku"] == BUILDING_ID]
+    status = _json("/api/data/status")
+
+    assert (building["wysokosc_m"], building["zrodlo_wysokosci"]) == (6.5, "lod1")
+    assert (on_parcel["wysokosc_m"], on_parcel["zrodlo_wysokosci"]) == (6.5, "lod1")
+    assert status["budynki_lod1"] == 4
+    assert (status["wysokosci_lod1"], status["wysokosci_domyslne"]) == (2, 1)
+
+
 @pytest.mark.parametrize(("path", "detail"), [("/api/zone", "Brak strefy"), ("/api/regulation", "Brak regulacji")])
 def test_missing_plan_object_is_not_found(samples, path, detail):
     status, body, _ = _get(path, id="1POG-BRAK")
@@ -202,6 +222,17 @@ def test_tiles_over_samples_have_content(samples):
         assert status == 200, f"{layer} {z}/{x}/{y}: {status}"
         assert content_type.startswith("application/vnd.mapbox-vector-tile")
         assert body
+
+
+def test_building_tile_has_height_attributes_for_3d_view(samples):
+    [parcel] = _json("/api/search/dzialka", id=PARCEL_ID)
+    x, y = tile_for(parcel["lon"], parcel["lat"], 16)
+
+    status, body, _ = _get(f"/api/tiles/budynki/16/{x}/{y}.pbf")
+
+    assert status == 200
+    # Nazwy atrybutów i wartości tekstowe leżą w MVT jako zwykłe napisy UTF-8
+    assert b"wysokosc" in body and b"zrodlo_wysokosci" in body and b"lod1" in body
 
 
 def test_tile_without_objects_is_empty(samples):
