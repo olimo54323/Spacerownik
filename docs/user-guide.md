@@ -1,13 +1,166 @@
 # Instrukcja użytkownika
 
-!!! info "W przygotowaniu"
-    Interfejs w przeglądarce (mapa 2D, widok 3D, panel informacji) jest w budowie. Ta instrukcja zostanie
-    uzupełniona razem z nim: wyszukiwanie, wskazywanie obiektów na mapie, przełączanie widoku 2D i 3D,
-    strefy planu ogólnego i tryb spaceru.
+Spacerownik pokazuje w przeglądarce mapę Częstochowy z działkami i budynkami z ewidencji (EGiB), adresami
+(EMUiA) i strefami planu ogólnego. Po kliknięciu działki panel pokazuje jej dane, budynki i części działki
+w strefach planu z parametrami zabudowy.
 
-## Co jest dostępne teraz
+!!! warning "Plan ogólny to dane badawcze"
+    Plan ogólny Częstochowy w bazie jest nieobowiązujący. Parametry stref i profile służą do analiz i nie są
+    stanem prawnym; interfejs przypomina o tym na banerze i w panelu.
 
-Po uruchomieniu aplikacji (patrz [Szybki start](https://github.com/olimo54323/Spacerownik#szybki-start)):
+## 1. Uruchomienie
+
+Po uruchomieniu aplikacji (patrz [Szybki start](https://github.com/olimo54323/Spacerownik#szybki-start)) interfejs
+jest pod adresem <http://localhost:8000/>.
+
+Wymagania przeglądarki:
+
+- obsługa WebGL2 (aktualny Chrome, Edge, Firefox lub Safari); bez niego zamiast mapy pojawia się komunikat
+  „Nie można wyświetlić mapy”;
+- strona otwierana przez serwer aplikacji (`http://`), a nie jako plik z dysku – mapa ładuje swoje moduły z serwera;
+- dostęp do internetu dla podkładu OpenStreetMap (warstwy Spacerownika pochodzą z aplikacji).
+
+![Mapa ze strefami planu ogólnego i legendą](img/mapa.png)
+
+Ekran składa się z:
+
+| Część | Zawartość |
+|---|---|
+| pasek górny | nazwa aplikacji i przycisk **Szukaj** |
+| baner (pod paskiem) | stan danych: pusta baza z przyciskiem **Zasil bazę**, postęp zasilenia albo ostrzeżenie o danych badawczych |
+| mapa | podkład OpenStreetMap, warstwy Spacerownika, przyciski powiększenia (lewy górny róg) i skala (prawy dolny róg) |
+| panel po prawej | dane wskazanego obiektu; na początku podpowiedź „Kliknij działkę lub budynek na mapie albo wyszukaj adres.” |
+| okienko **Warstwy** | przełączniki warstw i legenda stref |
+
+Na telefonie panel i okienko warstw układają się pod mapą.
+
+## 2. Mapa i warstwy
+
+Mapę przesuwa się myszą (przeciągnięcie) lub palcem, powiększa kółkiem, przyciskami **+**/**−** albo gestem
+rozsunięcia palców. Mapa startuje nad centrum Częstochowy.
+
+Warstwy pojawiają się od określonego powiększenia, żeby przy widoku całego miasta nie pobierać setek tysięcy obiektów:
+
+| Warstwa | Wygląd | Widoczna od poziomu |
+|---|---|---|
+| Strefy planu ogólnego | wypełnienie w kolorze strefy (legenda) | 10 (całe miasto) |
+| Regulacje | granatowa linia przerywana (obszary uzupełnienia zabudowy, obszary zabudowy śródmiejskiej) | 12 |
+| Działki | szare granice | 14 (osiedle) |
+| Budynki | brązowe obrysy | 14 |
+
+W okienku **Warstwy** każdą warstwę można ukryć odznaczeniem pola. **Legenda stref** (rozwijana) podaje symbole
+stref z nazwami i kolorami, np. `SU – Strefa usługowa`, `SW – Strefa wielofunkcyjna z zabudową mieszkaniową
+wielorodzinną`.
+
+Wybrany obiekt (działka, budynek, strefa, regulacja) jest podświetlony na czerwono.
+
+## 3. Wskazywanie obiektów na mapie
+
+Kliknięcie mapy:
+
+- **w budynek** (kursor zmienia się w rączkę) – panel budynku;
+- **poza budynkiem** – panel działki w tym punkcie;
+- przy ukrytej warstwie budynków kliknięcie zawsze otwiera działkę.
+
+Jeśli w klikniętym miejscu nie ma działki, panel pokazuje komunikat „Brak działki w tym punkcie.”
+
+## 4. Panel działki
+
+![Panel działki z częścią w strefie planu i budynkiem](img/panel-dzialki.png)
+
+Panel działki zawiera:
+
+1. **Dane działki:** identyfikator EGiB, obręb (numer i nazwa), gmina, pole obliczone z geometrii i data danych EGiB.
+   Przy działce znalezionej po adresie nad nagłówkiem jest ten adres.
+2. **Plan ogólny:** dla każdej strefy, w której leży działka – oznaczenie (np. `1SU`) z nazwą i kolorem strefy,
+   część działki w strefie (pole i udział procentowy) oraz parametry strefy:
+    - maksymalna wysokość zabudowy (m),
+    - maksymalna nadziemna intensywność zabudowy,
+    - maksymalny udział powierzchni zabudowy (%),
+    - minimalny udział powierzchni biologicznie czynnej (%),
+    - profil podstawowy i profil dodatkowy (funkcje terenu, np. „teren zabudowy usługowej”; wiersz pojawia się,
+      gdy strefa ma profile),
+    - akt planowania.
+
+    Brak wartości parametru oznacza „—”. Działka poza planem ma komunikat „Działka nie leży w żadnej strefie planu.”
+3. **Regulacje:** obszary regulacji przecinające działkę z polem części wspólnej.
+4. **Budynki:** budynki na działce z polem obrysu i liczbą kondygnacji nadziemnych.
+
+Oznaczenie strefy, oznaczenie regulacji i identyfikator budynku są odnośnikami – otwierają panel tego obiektu.
+
+## 5. Panel budynku, strefy i regulacji
+
+**Budynek:** identyfikator EGiB, rodzaj (kod KŚT), kondygnacje nadziemne i podziemne, pole obrysu, data danych
+oraz adresy, których punkty leżą w obrysie budynku. Przycisk na dole panelu:
+
+- **Wróć do działki** – gdy budynek otwarto z listy budynków działki (wraca do tej działki);
+- **Działka pod budynkiem** – gdy budynek kliknięto na mapie albo wybrano w wyszukiwarce.
+
+**Strefa:** oznaczenie, nazwa strefy, symbol, nazwa w planie, pole całej strefy, parametry zabudowy, profile,
+akt planowania, status, data obowiązywania i identyfikator lokalny. Mapa dopasowuje widok do obrysu strefy.
+
+**Regulacja:** oznaczenie, nazwa lub rodzaj, symbol, pole, akt planowania, status, data obowiązywania
+i identyfikator lokalny.
+
+Strefa i regulacja otwarte z panelu działki mają przycisk **Wróć do działki**.
+
+## 6. Wyszukiwanie
+
+Przycisk **Szukaj** (albo klawisz `/`, gdy kursor nie stoi w polu formularza) otwiera okienko wyszukiwania.
+Zamyka je `Esc`, ponowne kliknięcie **Szukaj** albo kliknięcie poza okienkiem.
+
+### 6.1. Zakładki i wyszukiwanie szybkie
+
+Zakładka wybiera rodzaj obiektów; aplikacja pamięta ostatnio wybraną zakładkę. Wyniki pojawiają się w trakcie
+pisania (od 2 znaków, numer działki od 1 znaku). Wielkość liter i polskie znaki nie mają znaczenia.
+
+| Zakładka | Co wpisać | Przykłady |
+|---|---|---|
+| **Adres** | ulica i numer porządkowy | `najświętszej maryi panny 1`, `kopernika 10` |
+| **Działka** | identyfikator, obręb i numer albo sam numer (we wszystkich obrębach) | `246401_1.0095.58/4`, `95 58/4`, `58/4` |
+| **Budynek** | identyfikator EGiB (także początek) albo adres – budynek z tym adresem | `246401_1.0095.`, `najświętszej maryi panny 64` |
+| **POG** | oznaczenie strefy lub regulacji, symbol albo fragment nazwy | `1SU`, `12OUZ`, `SU`, `usługowa` |
+
+Wynik wybiera się kliknięciem albo strzałkami `↑`/`↓` i `Enter` (sam `Enter` wybiera pierwszy wynik). Po wyborze:
+
+- adres i działka – mapa przelatuje do obiektu, panel pokazuje działkę;
+- budynek – panel budynku;
+- strefa i regulacja – panel obiektu, mapa dopasowuje się do jego obrysu.
+
+### 6.2. Wyszukiwanie szczegółowe
+
+![Wyszukiwanie szczegółowe w zakładce POG](img/wyszukiwarka.png)
+
+Rozwinięcie **Szczegółowe** zastępuje pole szybkie formularzem z polami zakładki. Wypełnione pola łączy warunek
+„i” (wszystkie muszą być spełnione); puste pola są pomijane. Wyniki odświeżają się po każdej zmianie, a wartości
+pól każdej zakładki zostają przy przełączaniu zakładek.
+
+| Zakładka | Pola |
+|---|---|
+| **Adres** | miejscowość (lista), ulica (podpowiedzi z bazy dla wybranej miejscowości, można wpisać fragment), numer (początek, np. `12` znajduje też `12A` i `12/14`) |
+| **Działka** | początek identyfikatora, jednostka ewidencyjna (lista), obręb (lista obrębów wybranej jednostki), numer działki (`58` znajduje też `58/1`, `58/4` tylko tę działkę) |
+| **Budynek** | początek identyfikatora, jednostka, obręb, numer budynku w obrębie (z identyfikatora), ulica i numer adresu |
+| **POG** | obiekt (strefy albo regulacje), początek oznaczenia; dla stref: strefa (symbol z listy), profil podstawowy, profil dodatkowy i zakresy parametrów; dla regulacji: rodzaj regulacji |
+
+Listy wartości pokazują w nawiasie liczbę obiektów, np. `SU – Strefa usługowa (…)` z liczbą stref o tym symbolu.
+
+**Zakresy parametrów stref (POG):** każdy parametr ma pola **od** i **do** (włącznie); wystarczy jedno z nich.
+Przykład: wysokość od `12` do `25` znajduje strefy z maksymalną wysokością zabudowy od 12 do 25 m. Strefa bez
+wartości parametru nie spełnia zakresu tego parametru. Udziały podaje się w procentach (0–100).
+
+Wyszukiwanie szczegółowe zwraca najwyżej 50 wyników; przy większej liczbie lista kończy się komunikatem
+„Pokazano pierwsze 50 wyników – zawęź wyszukiwanie.”
+
+## 7. Pusta baza i inicjalne zasilenie
+
+Gdy baza nie ma danych, baner pokazuje „Baza danych jest pusta” z przyciskiem **Zasil bazę**. Przycisk uruchamia
+w tle import działek, budynków, adresów i planu ogólnego (z cache na dysku albo z usług WFS). Baner pokazuje
+bieżący krok i postęp stron, a po zakończeniu liczbę zapisanych obiektów; mapa sama odświeża wtedy warstwy.
+Szczegóły i konfiguracja: [Import danych](import.md).
+
+Jeśli zasilenie się nie powiedzie, baner podaje przyczynę i przycisk pozwala spróbować ponownie.
+
+## 8. Opis API w przeglądarce
 
 | Adres | Zawartość |
 |---|---|
@@ -15,15 +168,14 @@ Po uruchomieniu aplikacji (patrz [Szybki start](https://github.com/olimo54323/Sp
 | <http://localhost:8000/redoc> | ten sam opis API w układzie do czytania (ReDoc) |
 | <http://localhost:8000/api/health> | stan serwera i bazy danych w JSON |
 
-Znaczenie odpowiedzi `/api/health` opisuje [Opis API](api.md#get-apihealth).
+Endpointy używane przez mapę opisuje [Opis API](api.md).
 
 ## Dane w aplikacji
 
 - Działki i budynki pochodzą z publicznej usługi WFS Ewidencji Gruntów i Budynków: to geometria i podstawowe
   atrybuty, bez danych właścicieli.
-- Adresy pochodzą z publicznej usługi WFS EMUiA (ewidencja miejscowości, ulic i adresów) gminy Częstochowa
-  i posłużą do wyszukiwania budynku po adresie.
+- Adresy pochodzą z publicznej usługi WFS EMUiA (ewidencja miejscowości, ulic i adresów) gminy Częstochowa.
 - Plan ogólny Częstochowy jest nieobowiązujący i służy wyłącznie jako dane badawcze.
-- Wysokości budynków pochodzą z modeli 3D GUGiK (LoD1) i są przybliżone.
+- Podkład mapy: © współtwórcy OpenStreetMap.
 
 Szczegóły: [Źródła danych](data-sources.md).

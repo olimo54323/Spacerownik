@@ -95,6 +95,9 @@ Ponowny `download` bez `--refresh` dociąga tylko brakujące strony. Gdy konfigu
 - Warstwa WFS **zastępuje całą tabelę** docelową (cykl opisany w [Bazie danych](database.md#6-zapis-importu)).
   Kolumna `pobrano` w tabelach adresów to czas pobrania z manifestu, a nie czas importu.
 - Plan **zastępuje tylko ten sam akt** (ta sama para `przestrzen_nazw`, `lokalny_id`); inne akty zostają.
+- Plan zapisuje też **profile funkcjonalne stref** (`profilPodstawowy`, `profilDodatkowy`) do
+  `spacerownik.strefa_profil`: kod profilu z odnośnika (`…/KPT#KPT-MPZP-U` → `KPT-MPZP-U`) i nazwę z `xlink:title`;
+  powtórzony profil strefy jest pomijany. Profile nie wchodzą do liczby „zapisane” w raporcie.
 - Obiekty innych typów są pomijane, obiekt bez wymaganego pola jest odrzucany z powodem, a powtórzony identyfikator
   (np. na styku stron) pomijany jako duplikat – wygrywa pierwszy.
 
@@ -124,7 +127,7 @@ naprawione 0, odrzucone 0, łuki 0; czas 19.4 s
 | EGiB: budynki | 62 240 | 62 240 | | 13,7 s |
 | EMUiA: punkty adresowe | 31 365 | 31 365 | 30 749 (98%) leży wewnątrz obrysu budynku | 5,9 s |
 | EMUiA: miejscowości | 1 | 1 | | – |
-| Plan ogólny | 2 498 | 2 497 | 1 akt, 2 039 stref, 457 regulacji; pominięty 1 dokument formalny; 3 strefy z naprawionym samoprzecięciem | 2,1 s |
+| Plan ogólny | 2 498 | 2 497 | 1 akt, 2 039 stref, 457 regulacji; pominięty 1 dokument formalny; 3 strefy z naprawionym samoprzecięciem; profile stref: 11 476 podstawowych i 1 645 dodatkowych | 2,1 s |
 
 Liczby EGiB rosną z czasem, bo usługa udostępnia bieżący stan ewidencji.
 
@@ -151,6 +154,14 @@ Indeksy przestrzenne utworzone przez import:
 
 ```sql
 SELECT schemaname, indexname FROM pg_indexes WHERE indexdef ILIKE '%USING gist%' ORDER BY 1, 2;
+```
+
+Profile stref planu (liczba według rodzaju i najczęstsze profile podstawowe):
+
+```sql
+SELECT rodzaj, count(*) FROM spacerownik.strefa_profil GROUP BY rodzaj;
+SELECT kod, max(nazwa), count(*) FROM spacerownik.strefa_profil
+WHERE rodzaj = 'podstawowy' GROUP BY kod ORDER BY 3 DESC LIMIT 10;
 ```
 
 ## 7. Inicjalne zasilenie z aplikacji

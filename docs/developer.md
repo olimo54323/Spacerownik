@@ -36,6 +36,7 @@ zmienne środowiskowe mają pierwszeństwo przed plikiem.
 | `SPACEROWNIK_PLAN_DANE_BADAWCZE` | `true` | plan z zasilenia zapisywany jako dane badawcze |
 | `SPACEROWNIK_CACHE_DIR` | `data/cache` | katalog cache WFS zasilenia |
 | `SPACEROWNIK_SOURCES` | `sources.toml` | plik konfiguracji źródeł zasilenia |
+| `SPACEROWNIK_WEB_DIR` | `web` | katalog interfejsu serwowanego pod `/`; brak katalogu – aplikacja działa bez interfejsu |
 
 Zasilenie opisuje [Import danych](import.md#7-inicjalne-zasilenie-z-aplikacji).
 
@@ -65,6 +66,24 @@ Odpowiedź `{"status":"ok","database":"ok","postgis":"3.7.0"}` oznacza działaj�
 Katalog `./data` jest podmontowany w kontenerze aplikacji jako `/app/data` (cache WFS, pliki do importu), a obraz
 zawiera `sources.toml`, więc import działa także w kontenerze: `docker compose exec app spacerownik-import …`.
 Pobieranie i import danych: [Import danych](import.md).
+
+### Interfejs w przeglądarce
+
+Interfejs mapy to pliki statyczne w katalogu `web/` (`index.html`, `style.css`, `app.js`), serwowane przez FastAPI
+pod `/` (`StaticFiles`, montowane po wszystkich routerach, więc `/api/...`, `/docs` i `/openapi.json` mają
+pierwszeństwo). Nie ma kroku budowania ani npm: `app.js` to zwykły moduł ES.
+
+- MapLibre GL JS 6 jest dostępny tylko jako moduł ES; pliki biblioteki leżą w `web/vendor/maplibre-gl/`
+  (`maplibre-gl.mjs`, `maplibre-gl-worker.mjs`, `maplibre-gl.css`, `LICENSE.txt`). Worker ładuje się z adresu
+  względnego do modułu, dlatego strona musi być otwierana przez serwer (`http://`), a nie z dysku.
+- Aplikacja rejestruje typ `text/javascript` dla `.js` i `.mjs` – bez niego przeglądarka (np. na Windows z błędnym
+  wpisem w rejestrze) odrzuci moduł.
+- Aktualizacja MapLibre: podmiana czterech plików z katalogu `dist/` pakietu `maplibre-gl` w tej samej wersji
+  (np. z jsDelivr) i sprawdzenie mapy w przeglądarce.
+- Mapa wymaga WebGL2; bez niego `app.js` pokazuje komunikat zamiast mapy.
+- Po zmianie plików w `web/` wystarczy odświeżyć stronę przy `uvicorn --reload` uruchomionym z katalogu repozytorium
+  (ścieżka `web` jest względna do katalogu roboczego). Obraz Dockera kopiuje `web/` przy budowaniu, więc w kontenerze
+  zmiana wymaga `docker compose up -d --build`.
 
 ### Schemat bazy
 
@@ -124,6 +143,7 @@ pytest
 | e2e | `e2e` | aplikacji z bazą w Docker Compose i zmiennej `SPACEROWNIK_E2E_URL` | pominięte |
 | e2e importu | `e2e` | jak e2e oraz zmiennej `SPACEROWNIK_E2E_IMPORT=1` | pominięte |
 | e2e zasilenia | `e2e` | jak e2e, **pustej bazy** i zmiennej `SPACEROWNIK_E2E_INITIAL=1` | pominięte |
+| e2e mapy | `e2e` | jak e2e; testy API dodatkowo bazy z próbek `tests/data` | testy API pominięte |
 
 Test e2e (Windows PowerShell):
 
@@ -144,6 +164,12 @@ pytest -m e2e -v
   prawdziwych źródeł i zasila bazę przez `POST /api/import/initial`. Aplikacja musi mieć w `.env`
   `SPACEROWNIK_CACHE_DIR=data/e2e/initial/cache` i `SPACEROWNIK_PLAN_FILE=data/e2e/initial/plan_ogolny.gml`,
   a baza musi być pusta – w praktyce uruchamiany tylko w CI.
+- Test e2e mapy (`tests/e2e/test_map.py`) sprawdza interfejs (strona, pliki z typami treści, MapLibre) na każdej
+  bazie, a wyszukiwanie, panel działki, strefę, regulację i kafelki tylko na bazie z próbek: bez działki
+  `246401_1.9999.1` i strefy `1POG-1SU` z próbek (pusta baza albo prawdziwe dane) te testy są pomijane. W CI działają
+  po zasileniu próbkami.
+- Testy interfejsu bez przeglądarki (`tests/test_web.py`) sprawdzają, że `index.html` wskazuje istniejące pliki,
+  a `app.js` używa tylko endpointów obecnych w OpenAPI.
 - `tests/conftest.py` ustawia `SPACEROWNIK_INITIAL_IMPORT=false`: testy uruchamiające `lifespan` nie zasilą bazy,
   nawet gdy `.env` włącza zasilenie przy starcie.
 - Testy wiersza poleceń (`tests/test_cli.py`) nie łączą się z bazą ani siecią: usługa WFS jest atrapą
@@ -178,8 +204,11 @@ Referencja API jest generowana z docstringów modułów w `src/`.
 
 - Identyfikatory w kodzie po angielsku, komentarze i docstringi po polsku.
 - Endpointy FastAPI to zwykłe funkcje `def` (sterownik bazy jest synchroniczny; FastAPI uruchamia je w puli wątków).
-- Identyfikatory w API to identyfikatory biznesowe (`id_dzialki`, `id_budynku`, `oznaczenie`), nigdy `oid`,
-  bo `oid` zmienia się przy ponownym imporcie.
+- Identyfikatory w API to identyfikatory biznesowe (`id_dzialki`, `id_budynku`, `lokalny_id` obiektów planu),
+  nigdy `oid`, bo `oid` zmienia się przy ponownym imporcie.
+- Zapytania aplikacji do bazy są w `spacerownik.queries` (niezależne od FastAPI, zwracają dataclassy), a endpointy
+  w `spacerownik.api.map` tylko walidują parametry i mapują wynik na modele odpowiedzi.
+- Parametry wyszukiwania szczegółowego to modele Pydantic z `extra="forbid"`: nieznany parametr daje 422.
 - Geometria w bazie: `MultiPolygon` w EPSG:2180, kolejność (wschód, północ).
 - **Kolejność osi deklaruje się dla każdego źródła** (`AxisOrder`), nie wyprowadza z postaci `srsName`.
 - Własne tabele Spacerownika zawsze z jawnym schematem `spacerownik.` (tabele zgodne z GeoBench są w `public`).

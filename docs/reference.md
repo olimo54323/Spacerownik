@@ -11,6 +11,30 @@ Opis endpointów HTTP jest w [Opisie API](api.md).
 
 ::: spacerownik.db.pool
 
+::: spacerownik.api.deps
+
+::: spacerownik.api.map
+
+## Zapytania mapy
+
+::: spacerownik.queries
+
+::: spacerownik.queries.search
+
+::: spacerownik.queries.filters
+
+::: spacerownik.queries.dictionaries
+
+::: spacerownik.queries.parcels
+
+::: spacerownik.queries.buildings
+
+::: spacerownik.queries.plan
+
+::: spacerownik.queries.status
+
+::: spacerownik.queries.tiles
+
 ## Importery: odczyt i geometria
 
 ::: spacerownik.importers.crs

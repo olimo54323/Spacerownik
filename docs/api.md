@@ -14,12 +14,16 @@ Adres bazowy przy uruchomieniu przez Docker Compose: `http://localhost:8000`.
 
 ## Zasady
 
-- Odpowiedzi w JSON, kodowanie UTF-8.
-- Błędy zwracają kod HTTP i treść w JSON.
-- Identyfikatory obiektów to identyfikatory biznesowe ze schematu GeoBench (`id_dzialki`, `id_budynku`, `oznaczenie`
-  strefy), nigdy techniczne `oid`. Identyfikator działki zawiera ukośnik (np. `246401_1.0219.37/6`), więc będzie
-  przekazywany w parametrze zapytania, a nie w ścieżce.
-- Geometrie w odpowiedziach dla mapy będą w WGS 84 (EPSG:4326, GeoJSON).
+- Odpowiedzi w JSON, kodowanie UTF-8 (poza kafelkami MVT).
+- Błędy zwracają kod HTTP i treść w JSON `{"detail": ...}`: 404 z komunikatem po polsku (np. „Brak strefy 1POG-9XX.”),
+  422 przy błędnym albo nieznanym parametrze, 503 przy niedostępnej bazie.
+- Identyfikatory obiektów to identyfikatory biznesowe ze schematu GeoBench (`id_dzialki`, `id_budynku`), a dla
+  obiektów planu identyfikator lokalny z pliku planu (`lokalny_id`, np. `1POG-1SU`), nigdy techniczne `oid`.
+  Identyfikator działki zawiera ukośnik (np. `246401_1.0219.37/6`), więc jest przekazywany w parametrze zapytania,
+  a nie w ścieżce.
+- Współrzędne punktów (`lon`, `lat`) i geometrie w odpowiedziach (GeoJSON) są w WGS 84 (EPSG:4326); pola
+  powierzchni (`pole_m2`) są liczone w EPSG:2180.
+- Interfejs mapy jest serwowany pod `/` z katalogu `web/` (pliki statyczne); ścieżki `/api/...` mają pierwszeństwo.
 
 ## Endpointy
 
@@ -28,6 +32,20 @@ Adres bazowy przy uruchomieniu przez Docker Compose: `http://localhost:8000`.
 | GET | `/api/health` | system | stan serwera i bazy danych |
 | POST | `/api/import/initial` | import | inicjalne zasilenie pustej bazy w tle |
 | GET | `/api/import/status` | import | stan zasilenia |
+| GET | `/api/data/status` | mapa | liczby obiektów w bazie, pusta baza, plan badawczy |
+| GET | `/api/search` | mapa | wyszukiwanie szybkie (adres, działka, budynek, plan ogólny) |
+| GET | `/api/search/adres` | mapa | wyszukiwanie szczegółowe adresu |
+| GET | `/api/search/dzialka` | mapa | wyszukiwanie szczegółowe działki |
+| GET | `/api/search/budynek` | mapa | wyszukiwanie szczegółowe budynku |
+| GET | `/api/search/pog` | mapa | wyszukiwanie szczegółowe stref i regulacji |
+| GET | `/api/dictionary/{name}` | mapa | lista wartości pola wyszukiwania |
+| GET | `/api/parcels/at` | mapa | działka w punkcie |
+| GET | `/api/parcel` | mapa | działka z budynkami, częściami w strefach i regulacjami |
+| GET | `/api/buildings/at` | mapa | budynek w punkcie |
+| GET | `/api/building` | mapa | budynek z adresami |
+| GET | `/api/zone` | mapa | strefa planu ogólnego |
+| GET | `/api/regulation` | mapa | regulacja planu ogólnego |
+| GET | `/api/tiles/{layer}/{z}/{x}/{y}.pbf` | mapa | kafelek wektorowy warstwy |
 
 ### GET /api/health
 
@@ -111,17 +129,151 @@ Przykład po zasileniu przy starcie na bazie z danymi:
  "started_utc":"2026-11-27T21:49:30.262110Z","finished_utc":"2026-11-27T21:49:30.284349Z"}
 ```
 
-## Planowane endpointy
+### GET /api/data/status
 
-Lista robocza; ostateczny kształt zapytań i odpowiedzi będzie opisany tutaj i w OpenAPI po implementacji.
+Liczby obiektów w bazie i stan danych; interfejs na tej podstawie pokazuje baner pustej bazy albo danych badawczych.
 
-| Endpoint | Zwraca |
+| Pole | Typ | Znaczenie |
+|---|---|---|
+| `dzialki`, `budynki`, `adresy`, `miejscowosci`, `akty`, `strefy`, `regulacje` | int | liczby wierszy tabel |
+| `adresy_pobrano` | data i czas albo `null` | kiedy pobrano adresy z EMUiA |
+| `plan_dane_badawcze` | bool albo `null` | plan w bazie jest nieobowiązujący (dane badawcze); `null` bez planu |
+| `empty` | bool | baza bez działek, budynków, adresów i aktów – do inicjalnego zasilenia |
+
+### GET /api/search
+
+Wyszukiwanie szybkie. Wyniki mają wspólny model `SearchResultResponse`:
+
+| Pole | Typ | Znaczenie |
+|---|---|---|
+| `kind` | string | `adres`, `dzialka`, `budynek`, `strefa`, `regulacja` |
+| `label` | string | tekst do listy wyników, np. `Testowa 1, Częstochowa`, `Strefa 1SU` |
+| `id` | string | identyfikator obiektu: `id_iip` adresu, `id_dzialki`, `id_budynku` albo `lokalny_id` obiektu planu |
+| `lon`, `lat` | float | punkt w obiekcie (`ST_PointOnSurface`) do przybliżenia mapy |
+| `id_dzialki`, `id_budynku` | string albo `null` | działka i budynek pod adresem (adres), działka (działka), budynek (budynek) |
+| `symbol` | string albo `null` | symbol strefy lub regulacji (`SU`, `OUZ`) |
+
+| Parametr | Domyślnie | Znaczenie |
+|---|---|---|
+| `q` | – | szukany tekst (do 200 znaków) |
+| `kind` | brak | rodzaj obiektów: `adres`, `dzialka`, `budynek`, `pog`; bez parametru adres albo działka według postaci tekstu |
+| `limit` | 10 | liczba wyników, 1–50 |
+
+Postacie zapytania:
+
+- bez `kind`: adres (ulica i numer, bez względu na wielkość liter i polskie znaki) albo działka (identyfikator
+  `246401_1.0095.58/4` lub jego początek, obręb z numerem `95 58/4`);
+- `kind=dzialka`: jak wyżej oraz sam numer działki we wszystkich obrębach (`58/4`, także jeden znak);
+- `kind=budynek`: identyfikator budynku (także początek) albo adres – budynki, w których obrysie leży punkt adresowy;
+- `kind=pog`: oznaczenie strefy lub regulacji (początek, np. `1S`), symbol (`SU`) albo fragment nazwy
+  z listy kodowej (`uslugowa`).
+
+Zapytanie krótsze niż 2 znaki daje pustą listę (poza numerem działki). Przykład na próbkach z `tests/data` (współrzędne poglądowe):
+
+```bash
+curl "http://localhost:8000/api/search?q=1su&kind=pog"
+```
+
+```json
+[{"kind":"strefa","label":"Strefa 1SU","id":"1POG-1SU","lon":19.1236,"lat":50.8121,
+  "id_dzialki":null,"id_budynku":null,"symbol":"SU"}]
+```
+
+### Wyszukiwanie szczegółowe: GET /api/search/{adres,dzialka,budynek,pog}
+
+Obiekty spełniające wszystkie wypełnione pola (AND); zapytanie bez pól daje pustą listę. Nieznany parametr
+(np. literówka w nazwie pola) daje 422, żeby warunek nie został po cichu pominięty. Każdy endpoint przyjmuje
+`limit` (domyślnie i najwyżej 50) i zwraca listę `SearchResultResponse`.
+
+| Endpoint | Parametry |
 |---|---|
-| `GET /api/search?q=` | dopasowania: identyfikator działki, adres |
-| `GET /api/parcels/at?lon=&lat=` | działka w punkcie (kliknięcie na mapie) |
-| `GET /api/parcel?id=` | dane działki, budynki na niej, części według stref planu ogólnego |
-| `GET /api/buildings?bbox=` | budynki w oknie widoku z wysokością i jej źródłem |
-| `GET /api/tiles/{warstwa}/{z}/{x}/{y}.pbf` | kafelki wektorowe (`ST_AsMVT`) |
+| `/api/search/adres` | `miejscowosc` (identyfikator SIMC), `ulica` (nazwa albo fragment, bez polskich znaków też), `numer` (początek numeru porządkowego) |
+| `/api/search/dzialka` | `id` (początek identyfikatora), `jednostka` (np. `246401_1`), `obreb` (np. `0095`), `numer` (bez ułamka także działki podzielone: `58` → `58`, `58/1`…) |
+| `/api/search/budynek` | `id`, `jednostka`, `obreb`, `numer` (numer budynku w obrębie z identyfikatora `<jednostka>.<obręb>.<numer>_BUD`), `ulica`, `numer_adresu` |
+| `/api/search/pog` | `obiekt` (`strefa` domyślnie albo `regulacja`), `oznaczenie` (początek); dla stref: `symbol`, `profil_podstawowy`, `profil_dodatkowy` (kody, np. `KPT-MPZP-U`), zakresy `wysokosc_od/_do` (m), `intensywnosc_od/_do`, `zabudowa_od/_do` i `pbc_od/_do` (%, 0–100); dla regulacji: `rodzaj` |
+
+Zakresy są włączne; strefa bez wartości parametru nie spełnia zakresu tego parametru.
+
+```bash
+curl "http://localhost:8000/api/search/pog?symbol=SU&wysokosc_od=12&wysokosc_do=25"
+curl "http://localhost:8000/api/search/pog?profil_podstawowy=KPT-MPZP-UHD"
+```
+
+### GET /api/dictionary/{name}
+
+Wartości pola wyszukiwania szczegółowego z liczbą obiektów (najwyżej 2000), lista `{value, label, count}`.
+
+| `name` | Wartości | `parent` |
+|---|---|---|
+| `miejscowosci` | identyfikatory SIMC z nazwą miejscowości | – |
+| `ulice` | nazwy ulic | miejscowość (SIMC) |
+| `jednostki` | jednostki ewidencyjne z nazwą gminy | – |
+| `obreby` | numery obrębów z nazwą | jednostka |
+| `symbole_stref` | symbole stref | – |
+| `profile_podstawowe`, `profile_dodatkowe` | kody profili funkcjonalnych z nazwą | – |
+| `rodzaje_regulacji` | rodzaje regulacji | – |
+
+```json
+[{"value":"KPT-MPZP-UHD","label":"teren usług handlu detalicznego","count":1}]
+```
+
+### GET /api/parcels/at i GET /api/buildings/at
+
+Działka (`ParcelResponse`) albo budynek (`BuildingResponse`) zawierający punkt `lon`, `lat` (WGS 84), np. kliknięty
+na mapie; 404, gdy w punkcie nie ma obiektu.
+
+### GET /api/parcel?id=
+
+Działka z budynkami, częściami według stref planu ogólnego i regulacjami (`ParcelDetailsResponse`); 404 dla
+nieznanej działki.
+
+| Pole | Zawartość |
+|---|---|
+| `parcel` | `id_dzialki`, `numer_dzialki`, `numer_obrebu`, `nazwa_obrebu`, `numer_jednostki`, `nazwa_gminy`, `data`, `pole_m2`, `geometry` (GeoJSON) |
+| `buildings` | budynki przecinające działkę: `id_budynku`, `rodzaj`, `kondygnacje_nadziemne`, `pole_m2` |
+| `zones` | części działki w strefach: `oznaczenie`, `symbol`, `nazwa`, `lokalny_id`, `pole_m2` i `udzial` części, parametry zabudowy strefy, `profile_podstawowe` i `profile_dodatkowe` (nazwy profili), `akt_tytul`, `dane_badawcze` |
+| `regulations` | regulacje przecinające działkę: `rodzaj`, `oznaczenie`, `nazwa`, `lokalny_id`, `pole_m2` części wspólnej, `dane_badawcze` |
+
+Części mniejsze niż 0,5 m² (styki granic) są pomijane. `dane_badawcze: true` oznacza plan nieobowiązujący, który
+nie jest stanem prawnym.
+
+### GET /api/building?id=
+
+Budynek EGiB (`BuildingResponse`): `id_budynku`, `rodzaj`, kondygnacje nadziemne i podziemne, `data`, `pole_m2`,
+`adresy` (adresy, których punkty leżą w obrysie) i `geometry`; 404 dla nieznanego budynku.
+
+### GET /api/zone?id= i GET /api/regulation?id=
+
+Strefa (`ZoneResponse`) albo regulacja (`RegulationResponse`) po identyfikatorze lokalnym z planu (np. `1POG-1SU`,
+`1POG-1OUZ`), z geometrią, aktem planowania, statusem i datą obowiązywania. Strefa ma też parametry zabudowy
+i listy nazw profili. 404 z komunikatem „Brak strefy …” albo „Brak regulacji …”.
+
+```json
+{"lokalny_id":"1POG-1SU","oznaczenie":"1SU","symbol":"SU","nazwa":"StrefaUslugowa",
+ "profile_podstawowe":["teren usług handlu detalicznego","teren zabudowy usługowej"],
+ "profile_dodatkowe":["teren zieleni urządzonej"],"dane_badawcze":true, "...": "..."}
+```
+
+### GET /api/tiles/{layer}/{z}/{x}/{y}.pbf
+
+Kafelek Mapbox Vector Tile (schemat XYZ, Web Mercator, `ST_AsMVT`) z obiektami warstwy; nazwa warstwy w kafelku
+jest taka sama jak `layer`.
+
+| `layer` | Od poziomu | Atrybuty |
+|---|---|---|
+| `dzialki` | 14 | `id_dzialki`, `numer_dzialki` |
+| `budynki` | 14 | `id_budynku`, `rodzaj`, `kondygnacje_nadziemne` |
+| `strefy` | 10 | `oznaczenie`, `symbol`, `nazwa`, `maks_wysokosc_zabudowy`, `dane_badawcze` |
+| `regulacje` | 12 | `rodzaj`, `oznaczenie`, `dane_badawcze` |
+
+| Kod | Kiedy |
+|---|---|
+| 200 | kafelek z obiektami (`application/vnd.mapbox-vector-tile`) |
+| 204 | brak obiektów albo poziom poniżej minimalnego dla warstwy |
+| 422 | nieznana warstwa albo współrzędne poza siatką poziomu (`z` do 22) |
+
+Odpowiedzi mają `Cache-Control: public, max-age=3600` – dane zmieniają się tylko przy imporcie. Interfejs pobiera
+kafelki do poziomu 16 i powyżej go powiększa.
 
 ## Używane otwarte API
 

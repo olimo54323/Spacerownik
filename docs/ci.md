@@ -39,7 +39,10 @@ Uruchamiane po udanym `lint-test`:
 5. `pytest -m e2e -v` z `SPACEROWNIK_E2E_URL=http://localhost:8000` i `SPACEROWNIK_E2E_IMPORT=1`:
     - aplikacja: `/api/health` (z oczekiwaniem na start), `/openapi.json` i `/docs`;
     - import: `spacerownik-import` w kontenerze (`docker compose exec`) – konfiguracja źródeł w obrazie, import
-      próbek WFS z podmontowanego cache, import planu, kod wyjścia 1 przy braku cache; wynik sprawdzany w bazie.
+      próbek WFS z podmontowanego cache, import planu, kod wyjścia 1 przy braku cache; wynik sprawdzany w bazie;
+    - mapa (`tests/e2e/test_map.py`): strona `/`, pliki interfejsu i MapLibre z typami treści, wyszukiwanie szybkie
+      i szczegółowe, słowniki, panel działki, strefa i regulacja z profilami oraz kafelki – na próbkach w bazie
+      (po zasileniu i imporcie), bez zmian w konfiguracji joba.
 6. Przy błędzie logi kontenerów, na końcu zawsze `docker compose down -v`.
 
 ## Dokumentacja (`docs.yml`)

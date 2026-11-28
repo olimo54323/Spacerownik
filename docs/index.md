@@ -5,6 +5,11 @@ działki i budynki z usługi WFS EGiB, strefy i regulacje planu ogólnego gminy 
 budynków z modeli 3D GUGiK (CityGML). Miasto testowe: Częstochowa (powiat 2464). Schemat bazy jest zgodny
 z projektem [GeoBench](https://github.com/olimo54323/GeoBench-Projekt).
 
+Po uruchomieniu aplikacji mapa jest pod <http://localhost:8000/>: działki, budynki i strefy planu na mapie, panel
+działki z częściami w strefach i parametrami zabudowy oraz wyszukiwarka adresów, działek, budynków i obiektów planu.
+
+![Mapa ze strefami planu ogólnego](img/mapa.png)
+
 Kod źródłowy: [github.com/olimo54323/Spacerownik](https://github.com/olimo54323/Spacerownik)
 
 !!! warning "Plan ogólny jako dane badawcze"
@@ -16,8 +21,10 @@ Kod źródłowy: [github.com/olimo54323/Spacerownik](https://github.com/olimo543
 - [Instrukcja programisty](developer.md) – wymagania, konfiguracja, Docker, środowisko Pythona, testy, lint.
 - [Import danych](import.md) – pobieranie WFS do cache, import do bazy i planu ogólnego, raport, kontrola wyników,
   inicjalne zasilenie pustej bazy z aplikacji.
-- [Instrukcja użytkownika](user-guide.md) – korzystanie z aplikacji w przeglądarce.
-- [Opis API](api.md) – endpointy HTTP, kody odpowiedzi, plik OpenAPI.
+- [Instrukcja użytkownika](user-guide.md) – mapa 2D, warstwy, panel działki, budynku i strefy, wyszukiwarka szybka
+  i szczegółowa, zasilenie pustej bazy.
+- [Opis API](api.md) – endpointy HTTP (stan, import, wyszukiwanie, działka, budynek, plan, słowniki, kafelki),
+  kody odpowiedzi, plik OpenAPI.
 - [Referencja API](reference.md) – moduły, klasy i funkcje pakietu `spacerownik` generowane z docstringów.
 - [Architektura bazy danych](database.md) – tabele zgodne z GeoBench, klucze, indeksy, układ współrzędnych.
 - [Źródła danych](data-sources.md) – WFS EGiB i EMUiA, plan ogólny, CityGML GUGiK, kolejność osi, dane testowe,

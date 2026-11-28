@@ -15,6 +15,7 @@ wykonywany przy pierwszym starcie kontenera bazy z pustym wolumenem.
 | Ewidencja (EGiB) | `dzialka`, `budynek` | `public` | usługa WFS EGiB powiatu 2464 |
 | Plan ogólny gminy | `akt_planowania`, `strefa_planistyczna`, `regulacja` | `public` | plik GML, schemat APP 2.0 |
 | Adresy (EMUiA) | `adres_punkt`, `miejscowosc` | `spacerownik` | usługa WFS EMUiA gminy 2464011 |
+| Profile stref planu | `strefa_profil` | `spacerownik` | plik GML planu (`profilPodstawowy`, `profilDodatkowy`) |
 | Własne tabele Spacerownika | (wysokości budynków, dane OSM – w przygotowaniu) | `spacerownik` | CityGML GUGiK, OSM |
 
 Tabele zgodne z GeoBench są zawsze w `public` (skrypt ustawia `SET search_path TO public`), a własne tabele
@@ -24,6 +25,7 @@ Spacerownika w osobnym schemacie `spacerownik`, więc baza pozostaje czytelna dl
 erDiagram
     akt_planowania ||--o{ strefa_planistyczna : "akt_planowania_oid (CASCADE)"
     akt_planowania ||--o{ regulacja : "akt_planowania_oid (CASCADE)"
+    akt_planowania ||--o{ strefa_profil : "akt_planowania_oid (CASCADE)"
 
     dzialka {
         int oid PK
@@ -64,10 +66,18 @@ erDiagram
         string nazwa_miejscowosci
         geometry geom
     }
+    strefa_profil {
+        int akt_planowania_oid PK
+        string strefa_lokalny_id PK
+        string rodzaj PK
+        string kod PK
+        string nazwa
+    }
 ```
 
 `adres_punkt` łączy się z `miejscowosc` przez `id_miejscowosci` (kod TERYT SIMC) bez klucza obcego, żeby warstwy
-dało się importować w dowolnej kolejności, a z `budynek` przestrzennie (punkt wewnątrz obrysu).
+dało się importować w dowolnej kolejności, a z `budynek` przestrzennie (punkt wewnątrz obrysu). `strefa_profil`
+wskazuje strefę przez akt i jej `lokalny_id`.
 
 ## 2. Geometria
 
@@ -188,6 +198,21 @@ Nakładki, które mogą obejmować fragmenty wielu stref.
 | `pobrano` | `timestamptz` not null | |
 | `geom` | `geometry(Point,2180)` | |
 
+### `spacerownik.strefa_profil` – profile funkcjonalne stref
+
+Profile podstawowe i dodatkowe stref z pliku planu (pola powtarzalne `profilPodstawowy`, `profilDodatkowy`
+z odnośnikiem do ontologii KPT). GeoBench ich nie zapisuje, dlatego tabela jest w schemacie `spacerownik`.
+
+| Kolumna | Typ | Uwagi |
+|---|---|---|
+| `akt_planowania_oid` | `integer` not null | klucz obcy do `akt_planowania`, `ON DELETE CASCADE` |
+| `strefa_lokalny_id` | `varchar(255)` not null | `lokalny_id` strefy (`oid` strefy powstaje dopiero przy `COPY`) |
+| `rodzaj` | `varchar(20)` not null | `podstawowy` albo `dodatkowy` (CHECK) |
+| `kod` | `varchar(50)` not null | kod profilu z odnośnika po `#`, np. `KPT-MPZP-U` |
+| `nazwa` | `varchar(200)` | nazwa z `xlink:title`, np. „teren zabudowy usługowej” |
+
+Klucz główny: (`akt_planowania_oid`, `strefa_lokalny_id`, `rodzaj`, `kod`).
+
 ## 4. Klucze i indeksy
 
 | Indeks | Tabela | Kolumny |
@@ -199,6 +224,17 @@ Nakładki, które mogą obejmować fragmenty wielu stref.
 | `ix_regulacja_akt_planowania_oid_oznaczenie` (unikalny) | `regulacja` | `akt_planowania_oid`, `oznaczenie` |
 | `ix_adres_punkt_id_ulicy_numer_porzadkowy` | `spacerownik.adres_punkt` | `id_ulicy`, `numer_porzadkowy` |
 | `ix_<tabela>_geom` (GiST, tworzy import) | `dzialka`, `budynek`, `strefa_planistyczna`, `regulacja`, `adres_punkt`, `miejscowosc` | `geom` |
+| `ix_adres_punkt_adres_trgm` (GIN, `pg_trgm`) | `spacerownik.adres_punkt` | `f_unaccent(lower(ulica ' ' numer))` – wyszukiwanie adresu |
+| `ix_dzialka_id_dzialki_prefix` (`varchar_pattern_ops`) | `dzialka` | `id_dzialki` – wyszukiwanie po początku identyfikatora |
+| `ix_budynek_id_budynku_prefix` (`varchar_pattern_ops`) | `budynek` | `id_budynku` |
+| `ix_dzialka_jednostka_obreb_numer` | `dzialka` | `numer_jednostki`, `numer_obrebu`, `numer_dzialki` |
+| `pk_strefa_profil` (klucz główny) | `spacerownik.strefa_profil` | `akt_planowania_oid`, `strefa_lokalny_id`, `rodzaj`, `kod` |
+| `ix_strefa_profil_kod` | `spacerownik.strefa_profil` | `rodzaj`, `kod` – wyszukiwanie stref po profilu |
+
+Wyszukiwanie bez względu na wielkość liter i polskie znaki używa rozszerzeń `pg_trgm` i `unaccent`. `unaccent` jest
+`STABLE`, więc nie nadaje się do indeksu; funkcja `spacerownik.f_unaccent(text)` ze słownikiem wskazanym wprost jest
+`IMMUTABLE` i to ją stosują indeks i zapytania. Indeksy z `varchar_pattern_ops` obsługują `LIKE 'początek%'` także
+przy kolacji innej niż `C`.
 
 `oid` jest kluczem technicznym zmieniającym się przy ponownym imporcie, dlatego API i powiązania między źródłami
 używają identyfikatorów biznesowych.
@@ -223,6 +259,19 @@ JOIN public.strefa_planistyczna s ON ST_Intersects(s.geom, d.geom)
 WHERE d.id_dzialki = '246401_1.0095.58/4';
 ```
 
+Strefy z danym profilem podstawowym i maksymalną wysokością zabudowy od 12 do 25 m:
+
+```sql
+SELECT s.oznaczenie, s.symbol, s.maks_wysokosc_zabudowy
+FROM public.strefa_planistyczna s
+WHERE s.maks_wysokosc_zabudowy BETWEEN 12 AND 25
+  AND EXISTS (
+      SELECT 1 FROM spacerownik.strefa_profil p
+      WHERE p.akt_planowania_oid = s.akt_planowania_oid AND p.strefa_lokalny_id = s.lokalny_id
+        AND p.rodzaj = 'podstawowy' AND p.kod = 'KPT-MPZP-U'
+  );
+```
+
 Budynek pod adresem (punkt adresowy wewnątrz obrysu) z nazwą miejscowości:
 
 ```sql
@@ -244,8 +293,8 @@ z SRID 2180. Cykl warstwy WFS, w jednej transakcji (jak w GeoBench):
 4. `CREATE INDEX … USING GIST` i `ANALYZE`.
 
 Błąd w trakcie wycofuje całość, więc tabela ma albo poprzednie, albo nowe dane. Plan ogólny usuwa ten sam akt
-(strefy i regulacje znikają kaskadą), wstawia nowy i dopisuje jego strefy i regulacje z odbudową indeksów;
-inne akty zostają. Komendy importu: [Import danych](import.md).
+(strefy, regulacje i profile stref znikają kaskadą), wstawia nowy i dopisuje jego strefy i regulacje z odbudową
+indeksów oraz profile stref; inne akty zostają. Komendy importu: [Import danych](import.md).
 
 Bazę bez wierszy w `dzialka`, `budynek`, `spacerownik.adres_punkt` i `akt_planowania` uznaje się za pustą: tylko
 taką może zasilić sama aplikacja ([inicjalne zasilenie](import.md#7-inicjalne-zasilenie-z-aplikacji)).

@@ -20,6 +20,15 @@ Spacerownik korzysta wyłącznie z bibliotek i narzędzi open source oraz z otwa
 psycopg jest na licencji LGPL: używamy go jako niezmienionej biblioteki, co nie nakłada licencji LGPL na kod
 Spacerownika (MIT).
 
+## Interfejs
+
+| Biblioteka | Zastosowanie | Licencja |
+|---|---|---|
+| [MapLibre GL JS](https://github.com/maplibre/maplibre-gl-js) 6.20.0 | mapa 2D w przeglądarce (kafelki wektorowe, podkład rastrowy) | BSD-3-Clause |
+
+MapLibre jest dołączony do repozytorium w `web/vendor/maplibre-gl/` (pliki `dist/` pakietu bez zmian) razem
+z tekstem licencji `LICENSE.txt`; interfejs nie pobiera bibliotek z CDN i nie wymaga npm.
+
 ## Testy i jakość kodu
 
 | Pakiet | Zastosowanie | Licencja |
@@ -52,14 +61,13 @@ PostGIS działa jako osobny serwer bazy w kontenerze; aplikacja łączy się z n
 
 | Pakiet | Zastosowanie | Licencja |
 |---|---|---|
-| [MapLibre GL JS](https://github.com/maplibre/maplibre-gl-js) | mapa 2D i widok 3D w przeglądarce | BSD-3-Clause |
 | [three.js](https://github.com/mrdoob/three.js) | budynki LoD2 w warstwie własnej MapLibre | MIT |
 
 ## Dane
 
 | Dane | Zastosowanie | Warunki |
 |---|---|---|
-| [OpenStreetMap](https://www.openstreetmap.org/copyright) | podkład mapy | ODbL 1.0, wymagana atrybucja „© OpenStreetMap contributors” |
+| [OpenStreetMap](https://www.openstreetmap.org/copyright) | podkład mapy (kafelki `tile.openstreetmap.org`) | ODbL 1.0, wymagana atrybucja „© OpenStreetMap contributors” (pokazywana na mapie); kafelki według [zasad użycia](https://operations.osmfoundation.org/policies/tiles/) – przy większym ruchu własny serwer kafelków |
 | WFS EGiB powiatu częstochowskiego | działki i budynki | publiczna usługa powiatu; dane bez danych osobowych |
 | WFS EMUiA gminy Częstochowa | punkty adresowe i miejscowości | publiczna usługa gminy; adresy bez danych osobowych |
 | Plan ogólny gminy Częstochowa | strefy i regulacje | plan nieobowiązujący – wyłącznie dane badawcze |

@@ -29,12 +29,21 @@ kolumny, klucze i ograniczenia SRID), a importery są przeniesieniem na Pythona 
   `COPY` z odbudową indeksów GiST i raportem odrzuconych obiektów i naprawionych geometrii.
 - Inicjalne zasilenie pustej bazy przez samą aplikację: przy starcie (`SPACEROWNIK_INITIAL_IMPORT=true`) albo
   na żądanie (`POST /api/import/initial`), w tle, z postępem pod `GET /api/import/status`.
+- Mapa 2D w przeglądarce (MapLibre GL JS, bez kroku budowania) pod <http://localhost:8000/>: podkład OpenStreetMap,
+  kafelki wektorowe z PostGIS (`ST_AsMVT`) dla działek, budynków, stref planu ogólnego (kolory według symbolu,
+  legenda) i regulacji, przełączniki warstw.
+- Panel działki po kliknięciu: dane EGiB, budynki, części działki w strefach planu z parametrami zabudowy
+  i profilami funkcjonalnymi, regulacje; panele budynku (z adresami), strefy i regulacji z powrotem do działki.
+- Wyszukiwarka z zakładkami Adres, Działka, Budynek i POG: wyszukiwanie szybkie (bez względu na wielkość liter
+  i polskie znaki, `pg_trgm` + `unaccent`) oraz szczegółowe z polami zakładki, listami wartości z bazy
+  i zakresami od–do parametrów stref.
+- Profile funkcjonalne stref (podstawowe i dodatkowe) importowane z pliku planu.
 - Konfiguracja źródeł w `sources.toml` (usługi, warstwy, układ, jawna kolejność osi).
-- Testy jednostkowe, testy na bazie PostGIS i testy e2e aplikacji oraz importu w Docker Compose uruchamiane
+- Testy jednostkowe, testy na bazie PostGIS i testy e2e aplikacji, importu i mapy w Docker Compose uruchamiane
   w GitHub Actions.
 
-**W przygotowaniu:** mapa 2D z panelem informacji i wyszukiwaniem adresu, widok 3D budynków (LoD1,
-później LoD2 przez three.js), kolorowanie według stref planu ogólnego, tryb spaceru i analizy (zacienienie, trasa piesza).
+**W przygotowaniu:** widok 3D budynków (LoD1 z wysokościami GUGiK, później LoD2 przez three.js), bryła dopuszczalnej
+zabudowy według parametrów strefy, tryb spaceru i analizy (zacienienie, trasa piesza).
 
 ## Szybki start
 
@@ -47,7 +56,7 @@ copy .env.example .env      # ustaw POSTGRES_PASSWORD (Linux/macOS: cp .env.exam
 docker compose up -d --build --wait
 ```
 
-Aplikacja działa pod adresem <http://localhost:8000>: stan serwera `/api/health`, opis API `/docs`.
+Aplikacja działa pod adresem <http://localhost:8000>: mapa `/`, stan serwera `/api/health`, opis API `/docs`.
 Szczegóły (środowisko Pythona, testy, lint) są w [instrukcji dla programisty](docs/developer.md).
 
 Import danych Częstochowy (pobranie do `data/cache`, potem zapis do bazy; kilka minut):
@@ -69,8 +78,8 @@ pustą bazę (postęp: <http://localhost:8000/api/import/status>). Plan ogólny 
 |---|---|
 | [Instrukcja dla programisty](docs/developer.md) | Wymagania, konfiguracja, Docker, środowisko Pythona, testy, lint, dokumentacja |
 | [Import danych](docs/import.md) | Pobieranie WFS do cache, import do bazy i planu ogólnego, raport, kontrola wyników |
-| [Instrukcja użytkownika](docs/user-guide.md) | Korzystanie z aplikacji w przeglądarce |
-| [Opis API](docs/api.md) | Endpointy HTTP, kody odpowiedzi, OpenAPI |
+| [Instrukcja użytkownika](docs/user-guide.md) | Mapa, warstwy, panel działki, wyszukiwarka szybka i szczegółowa, zasilenie bazy |
+| [Opis API](docs/api.md) | Endpointy HTTP (stan, import, mapa, wyszukiwanie, kafelki), kody odpowiedzi, OpenAPI |
 | [Architektura bazy danych](docs/database.md) | Tabele zgodne z GeoBench, klucze, indeksy, układ współrzędnych |
 | [Źródła danych](docs/data-sources.md) | WFS EGiB i EMUiA, plan ogólny, CityGML GUGiK, kolejność osi, dane testowe, `sources.toml` |
 | [Biblioteki open source](docs/open-source.md) | Wykorzystane biblioteki, narzędzia i ich licencje |
@@ -81,7 +90,17 @@ Pełna dokumentacja z referencją API generowaną z docstringów (Zensical, mkdo
 
 ## Zrzuty ekranu
 
-Zrzuty ekranu pojawią się razem z mapą w przeglądarce.
+Mapa ze strefami planu ogólnego i legendą:
+
+![Mapa ze strefami planu ogólnego](docs/img/mapa.png)
+
+Panel działki z częściami w strefach planu i budynkami:
+
+![Panel działki](docs/img/panel-dzialki.png)
+
+Wyszukiwanie szczegółowe stref po profilu i zakresie parametrów:
+
+![Wyszukiwanie szczegółowe w zakładce POG](docs/img/wyszukiwarka.png)
 
 ## Licencja
 
@@ -91,15 +110,17 @@ Kod udostępniony na licencji [MIT](LICENSE). Licencje wykorzystanych bibliotek:
 
 ```
 src/spacerownik/         pakiet Pythona
-  api/                   aplikacja FastAPI (endpointy, modele odpowiedzi)
+  api/                   aplikacja FastAPI (endpointy, modele odpowiedzi, pliki interfejsu pod /)
   db/                    pula połączeń, opis tabel importu, zapis masowy (COPY)
   importers/             odczyt GML, układy, geometria, klient i cache WFS, mappery, import, wiersz poleceń
+  queries/               zapytania mapy: wyszukiwanie, działka, budynek, plan, słowniki, kafelki MVT, stan danych
   config.py              konfiguracja ze zmiennych środowiskowych i pliku .env
-sql/schema.sql           schemat bazy (tabele zgodne z GeoBench i tabele adresów)
+web/                     interfejs w przeglądarce (index.html, app.js, style.css, MapLibre w vendor/)
+sql/schema.sql           schemat bazy (tabele zgodne z GeoBench, adresy, profile stref, indeksy wyszukiwania)
 sources.toml             źródła danych importerów (usługi WFS, warstwy, plan ogólny)
 data/                    cache WFS i pliki do importu (poza gitem, podmontowany w kontenerze)
 tests/                   testy pytest (jednostkowe, db, e2e) i syntetyczne próbki GML w tests/data/
-docs/                    dokumentacja (markdown + Zensical)
+docs/                    dokumentacja (markdown + Zensical), zrzuty ekranu w docs/img/
 .github/workflows/       GitHub Actions (CI, dokumentacja)
 Dockerfile               obraz aplikacji
 docker-compose.yml       aplikacja i baza PostGIS
