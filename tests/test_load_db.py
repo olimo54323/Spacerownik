@@ -1,4 +1,4 @@
-"""Testy importu próbek (cache WFS i plik planu) do prawdziwej bazy PostGIS; zmiany są wycofywane."""
+"""Testy importu próbek (cache WFS, plik planu, modele LoD1) do prawdziwej bazy PostGIS; zmiany są wycofywane."""
 
 import shutil
 from datetime import UTC, datetime
@@ -9,7 +9,7 @@ import pytest
 
 from spacerownik.config import get_settings
 from spacerownik.importers.crs import AxisOrder
-from spacerownik.importers.load import load_plan, load_wfs_layer
+from spacerownik.importers.load import load_citygml, load_plan, load_wfs_layer
 from spacerownik.importers.sources import WfsLayer, WfsSource, WfsTarget
 from spacerownik.importers.wfs_cache import WfsCache, WfsManifest
 
@@ -197,3 +197,33 @@ def test_plan_zone_profiles_are_saved_and_replaced_with_the_act(connection):
         ("1POG-1SU", "podstawowy", "KPT-MPZP-UHD", "teren usług handlu detalicznego"),
         ("1POG-1SU", "dodatkowy", "KPT-MPZP-ZP", "teren zieleni urządzonej"),
     ]
+
+
+CITYGML = DATA / "citygml_lod1.gml"
+
+
+def test_citygml_buildings_replace_table_with_heights_and_spatial_index(connection):
+    connection.execute("INSERT INTO spacerownik.budynek_lod1 (id_lod1, wysokosc_m) VALUES ('ID-STARY', 3)")
+
+    report = load_citygml(connection, CITYGML, AxisOrder.EAST_NORTH)
+
+    rows = connection.execute(
+        "SELECT id_lod1, wysokosc_m, rok, ST_SRID(geom), ST_IsValid(geom), ST_Area(geom)"
+        " FROM spacerownik.budynek_lod1 ORDER BY id_lod1"
+    ).fetchall()
+    assert report.saved == 4
+    assert [(row[0][-1], float(row[1])) for row in rows] == [("A", 6.5), ("B", 3.2), ("C", 9.75), ("D", 12.4)]
+    assert all(rok == 2024 and srid == 2180 and valid for _, _, rok, srid, valid, _ in rows)
+    assert [row[5] for row in rows] == pytest.approx([100.0, 36.0, 100.0, 800.0])
+    assert "USING gist (geom)" in _spatial_index(connection, "spacerownik", "budynek_lod1", "geom")
+
+
+def test_citygml_building_a_covers_egib_building_of_samples(connection, cache):
+    load_wfs_layer(connection, cache, SOURCE, BUDYNKI)
+    load_citygml(connection, CITYGML, AxisOrder.EAST_NORTH)
+
+    covered = connection.execute(
+        "SELECT b.id_budynku FROM public.budynek b JOIN spacerownik.budynek_lod1 l ON ST_Equals(b.geom, l.geom)"
+    ).fetchall()
+
+    assert covered == [("246401_1.9999.1_BUD",)]

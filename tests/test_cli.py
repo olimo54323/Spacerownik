@@ -1,5 +1,7 @@
 """Testy wiersza poleceń importu bez sieci i bez bazy (atrapa usługi WFS, podmienione połączenie i zapis)."""
 
+import io
+import zipfile
 from contextlib import nullcontext
 from pathlib import Path
 
@@ -96,6 +98,7 @@ def test_sources_lists_configured_sources_and_layers(capsys):
     assert "  dzialki -> dzialka (Działki)" in out
     assert "  punkty_adresowe -> adres_punkt (Punkty adresowe)" in out
     assert "plan: kolejność osi north_east" in out
+    assert "citygml: kolejność osi east_north" in out
 
 
 def test_missing_sources_file_is_reported_without_traceback(tmp_path, capsys):
@@ -232,3 +235,85 @@ def test_command_is_required():
         cli.main([])
 
     assert exit_info.value.code == 2
+
+
+CITYGML = Path(__file__).parent / "data" / "citygml_lod1.gml"
+
+
+def test_citygml_uses_axis_order_from_sources_and_prints_report(monkeypatch, capsys):
+    calls = []
+
+    def fake_load_citygml(conn, path, axis_order):
+        calls.append((path, axis_order))
+        return _report()
+
+    monkeypatch.setattr(cli, "load_citygml", fake_load_citygml)
+
+    assert cli.main(["citygml", str(CITYGML), "--sources", str(ROOT / "sources.toml")], connect=_fake_database) == 0
+
+    assert calls == [(CITYGML, AxisOrder.EAST_NORTH)]
+    assert "citygml citygml_lod1.gml (arkuszy: 1): odczytane 5" in capsys.readouterr().out
+
+
+def test_citygml_path_without_sheets_is_an_error_before_connecting(tmp_path, capsys):
+    arguments = ["citygml", str(tmp_path / "brak.zip"), "--sources", str(ROOT / "sources.toml")]
+
+    assert cli.main(arguments, connect=_no_database) == 1
+
+    assert "Brak pliku ani katalogu CityGML" in capsys.readouterr().err
+
+
+def test_citygml_requires_citygml_section_in_sources(options, capsys):
+    assert cli.main(["citygml", str(CITYGML), "--sources", options[1]], connect=_no_database) == 1
+
+    assert "Brak sekcji [citygml]" in capsys.readouterr().err
+
+
+def _package_service(request: httpx2.Request) -> httpx2.Response:
+    """Atrapa opendata GUGiK: paczka ZIP z próbką LoD1 jako jedynym arkuszem."""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.write(CITYGML, "2464/2464_M-34-39-a.gml")
+    return httpx2.Response(200, content=buffer.getvalue())
+
+
+def test_citygml_download_saves_package_from_sources_url(tmp_path, capsys):
+    arguments = ["citygml-download", "--sources", str(ROOT / "sources.toml"), "--dir", str(tmp_path)]
+
+    assert cli.main(arguments, http_client_factory=_client_factory(_package_service)) == 0
+    assert cli.main(arguments, http_client_factory=_client_factory(_no_request)) == 0
+
+    out = capsys.readouterr().out
+    assert f"citygml: paczka pobrana: {tmp_path / '2464.zip'}" in out
+    assert "arkuszy: 1" in out
+    assert "citygml: paczka już pobrana (od nowa: --refresh)" in out
+
+
+def _no_request(request: httpx2.Request) -> httpx2.Response:
+    pytest.fail("Istniejąca paczka nie powinna być pobierana ponownie.")
+
+
+def test_citygml_without_path_imports_downloaded_package(tmp_path, monkeypatch, capsys):
+    package = tmp_path / "2464.zip"
+    package.write_bytes(_package_service(None).content)
+    calls = []
+
+    def fake_load_citygml(conn, path, axis_order):
+        calls.append(path)
+        return _report()
+
+    monkeypatch.setattr(cli, "load_citygml", fake_load_citygml)
+
+    arguments = ["citygml", "--sources", str(ROOT / "sources.toml"), "--dir", str(tmp_path)]
+    assert cli.main(arguments, connect=_fake_database) == 0
+
+    assert calls == [package]
+    assert "citygml 2464.zip (arkuszy: 1): odczytane 5" in capsys.readouterr().out
+
+
+def test_citygml_without_path_and_without_download_is_an_error(tmp_path, capsys):
+    arguments = ["citygml", "--sources", str(ROOT / "sources.toml"), "--dir", str(tmp_path)]
+
+    assert cli.main(arguments, connect=_no_database) == 1
+
+    assert "Brak pliku ani katalogu CityGML" in capsys.readouterr().err

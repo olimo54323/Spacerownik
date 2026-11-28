@@ -87,6 +87,24 @@ def test_repository_sources_describe_citygml_with_east_north_axes():
 
     assert sources.citygml is not None
     assert sources.citygml.axis_order is AxisOrder.EAST_NORTH
+    assert sources.citygml.url == "https://opendata.geoportal.gov.pl/InneDane/Budynki3D/LOD1/2024/24/2464.zip"
+    assert sources.citygml.file_name == "2464.zip"
+
+
+@pytest.mark.parametrize("url", ["ftp://example.com/2464.zip", "https://example.com/2464.gml", "2464.zip"])
+def test_citygml_url_must_be_http_address_of_zip_package(tmp_path, url):
+    text = MINIMAL_SOURCE + f'\n[citygml]\naxis_order = "east_north"\nurl = "{url}"\n'
+
+    with pytest.raises(SourcesError, match="url"):
+        load_sources(_write(tmp_path, text))
+
+
+def test_citygml_url_is_optional(tmp_path):
+    text = MINIMAL_SOURCE + '\n[citygml]\naxis_order = "east_north"\n'
+
+    citygml = load_sources(_write(tmp_path, text)).citygml
+
+    assert (citygml.url, citygml.file_name) == (None, None)
 
 
 def test_citygml_section_is_optional_and_requires_axis_order(tmp_path):

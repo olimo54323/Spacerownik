@@ -1,7 +1,7 @@
-"""Import do bazy: warstwa WFS z cache albo plik planu ogólnego, z raportem importu.
+"""Import do bazy: warstwa WFS z cache, plik planu ogólnego albo modele 3D budynków LoD1, z raportem importu.
 
-Warstwa WFS zastępuje całą tabelę docelową; plan zastępuje tylko ten sam akt planowania. Wiersze z mapperów
-płyną strumieniowo do COPY, więc w pamięci nie leży cała warstwa.
+Warstwa WFS i modele LoD1 zastępują całą tabelę docelową; plan zastępuje tylko ten sam akt planowania.
+Wiersze z mapperów płyną strumieniowo do COPY, więc w pamięci nie leży cała warstwa.
 """
 
 import os
@@ -10,7 +10,8 @@ from time import perf_counter
 import psycopg
 
 from spacerownik.db.bulk import replace_plan, replace_table
-from spacerownik.db.tables import ADRES_PUNKT, BUDYNEK, DZIALKA, MIEJSCOWOSC, TableSpec
+from spacerownik.db.tables import ADRES_PUNKT, BUDYNEK, BUDYNEK_LOD1, DZIALKA, MIEJSCOWOSC, TableSpec
+from spacerownik.importers.citygml import map_buildings, read_citygml, sheet_names
 from spacerownik.importers.crs import AxisOrder
 from spacerownik.importers.gml_features import read_features
 from spacerownik.importers.layers import map_layer
@@ -52,5 +53,20 @@ def load_plan(
     report = ImportReport()
     plan = read_plan(read_features(path), axis_order, dane_badawcze, report)
     report.saved = replace_plan(conn, plan)
+    report.duration_s = perf_counter() - started
+    return report
+
+
+def load_citygml(conn: psycopg.Connection, path: str | os.PathLike, axis_order: AxisOrder) -> ImportReport:
+    """Zastępuje tabelę spacerownik.budynek_lod1 budynkami z pliku, katalogu arkuszy albo paczki ZIP CityGML.
+
+    Zła ścieżka zgłasza `CityGmlError` przed zapisem.
+    """
+    started = perf_counter()
+    report = ImportReport()
+    # Generator czyta ścieżkę dopiero w COPY; sprawdzenie arkuszy teraz nie otwiera transakcji przy złej ścieżce
+    sheet_names(path)
+    rows = map_buildings(read_citygml(path), axis_order, report)
+    report.saved = replace_table(conn, BUDYNEK_LOD1, rows)
     report.duration_s = perf_counter() - started
     return report

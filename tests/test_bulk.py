@@ -12,12 +12,14 @@ from spacerownik.db.tables import (
     ADRES_PUNKT,
     AKT_PLANOWANIA,
     BUDYNEK,
+    BUDYNEK_LOD1,
     DZIALKA,
     MIEJSCOWOSC,
     REGULACJA,
     STREFA_PLANISTYCZNA,
     STREFA_PROFIL,
 )
+from spacerownik.importers.citygml import BudynekLod1
 from spacerownik.importers.crs import AxisOrder
 from spacerownik.importers.egib import Budynek, Dzialka
 from spacerownik.importers.emuia import AdresPunkt, Miejscowosc
@@ -71,6 +73,7 @@ def test_row_takes_columns_in_order_and_constants_first():
         (STREFA_PLANISTYCZNA, StrefaPlanistyczna, {"akt_planowania_oid"}),
         (REGULACJA, Regulacja, {"akt_planowania_oid"}),
         (STREFA_PROFIL, ProfilStrefy, {"akt_planowania_oid"}),
+        (BUDYNEK_LOD1, BudynekLod1, set()),
     ],
 )
 def test_table_columns_are_row_fields_and_import_constants(table, row_type, constants):

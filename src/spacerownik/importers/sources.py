@@ -102,9 +102,16 @@ class PlanSource(_Config):
 
 
 class CityGmlSource(_Config):
-    """Pliki CityGML z modelami 3D budynków (LoD1 GUGiK); plik albo katalog arkuszy podaje się przy imporcie."""
+    """Modele 3D budynków (LoD1 GUGiK): paczka ZIP do pobrania i kolejność osi plików CityGML."""
 
     axis_order: AxisOrder
+    # Adres paczki ZIP powiatu; bez niego import przyjmuje tylko ścieżkę podaną wprost
+    url: str | None = Field(default=None, pattern=r"^https?://\S+\.zip$")
+
+    @property
+    def file_name(self) -> str | None:
+        """Nazwa pliku paczki z końca adresu (…/LOD1/2024/24/2464.zip → 2464.zip)."""
+        return self.url.rpartition("/")[2] if self.url else None
 
 
 class Sources(_Config):

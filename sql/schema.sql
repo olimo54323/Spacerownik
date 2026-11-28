@@ -193,3 +193,19 @@ CREATE INDEX ix_strefa_profil_kod ON spacerownik.strefa_profil (rodzaj, kod);
 
 -- Wyszukiwanie szczegółowe działek: jednostka, obręb i numer
 CREATE INDEX ix_dzialka_jednostka_obreb_numer ON dzialka (numer_jednostki, numer_obrebu, numer_dzialki);
+
+-- Budynki z modeli 3D LoD1 GUGiK (CityGML, obiekty BDOT10k): obrys z rzutu bryły i wysokość nad terenem.
+-- Bez identyfikatora EGiB – z tabelą budynek łączy je dopasowanie przestrzenne obrysów. Import zastępuje całą
+-- tabelę; indeks GiST geometrii tworzy import (ix_budynek_lod1_geom)
+CREATE TABLE spacerownik.budynek_lod1 (
+    id_lod1 character varying(100) NOT NULL,
+    building_id character varying(36),
+    przestrzen_nazw character varying(100),
+    wersja_id timestamp without time zone,
+    zrodlo_dach character varying(20),
+    rok smallint,
+    wysokosc_m numeric(6,2) NOT NULL,
+    geom geometry(MultiPolygon,2180),
+    CONSTRAINT pk_budynek_lod1 PRIMARY KEY (id_lod1),
+    CONSTRAINT ck_budynek_lod1_wysokosc_m CHECK (wysokosc_m > 0)
+);

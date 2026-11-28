@@ -32,6 +32,8 @@ CLAUDE.local.md
 data/cache/
 data/raw/
 data/e2e/
+# Paczki modeli 3D budynków GUGiK (pobierane komendą spacerownik-import citygml-download)
+data/citygml/
 
 # Dokumentacja zbudowana przez Zensical i OpenAPI eksportowane w workflow Dokumentacja
 site/

@@ -1,6 +1,6 @@
 """Opis tabel zapisywanych przez importery: nazwa ze schematem, kolumny w kolejności zapisu i kolumna geometrii.
 
-Kolumny odpowiadają polom wierszy z mapperów (egib, emuia, plan) oraz wartościom stałym importu
+Kolumny odpowiadają polom wierszy z mapperów (egib, emuia, plan, citygml) oraz wartościom stałym importu
 (akt_planowania_oid, pobrano). Klucz techniczny oid nadaje baza, więc go tu nie ma.
 """
 
@@ -135,6 +135,14 @@ MIEJSCOWOSC = TableSpec(
     "spacerownik",
     "miejscowosc",
     ("id_miejscowosci", "nazwa_miejscowosci", "id_gminy", "aktualnosc", "pobrano", "geom"),
+    "geom",
+)
+
+# Budynki z modeli 3D LoD1 GUGiK (obiekty BDOT10k, bez identyfikatora EGiB)
+BUDYNEK_LOD1 = TableSpec(
+    "spacerownik",
+    "budynek_lod1",
+    ("id_lod1", "building_id", "przestrzen_nazw", "wersja_id", "zrodlo_dach", "rok", "wysokosc_m", "geom"),
     "geom",
 )
 

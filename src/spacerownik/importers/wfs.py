@@ -130,14 +130,20 @@ class WfsClient:
         return await self._with_retry(attempt)
 
     async def _with_retry[T](self, operation: Callable[[], Awaitable[T]]) -> T:
-        for delay in (*self._retry_delays, None):
-            try:
-                return await operation()
-            except Exception as error:
-                if delay is None or not _is_transient(error):
-                    raise
-            await asyncio.sleep(delay)
-        raise AssertionError("nieosiągalne: ostatnia próba zwraca wynik albo zgłasza błąd")
+        return await with_retry(operation, self._retry_delays)
+
+
+async def with_retry[T](operation: Callable[[], Awaitable[T]], delays: Sequence[float] = RETRY_DELAYS_S) -> T:
+    """Wykonuje `operation`, ponawiając ją po błędach przejściowych (sieć, 5xx, ucięta odpowiedź) z opóźnieniami
+    `delays`; błąd trwały albo błąd ostatniej próby trafia do wywołującego. Wspólne dla WFS i pobierania paczek."""
+    for delay in (*delays, None):
+        try:
+            return await operation()
+        except Exception as error:
+            if delay is None or not _is_transient(error):
+                raise
+        await asyncio.sleep(delay)
+    raise AssertionError("nieosiągalne: ostatnia próba zwraca wynik albo zgłasza błąd")
 
 
 def _is_transient(error: Exception) -> bool:

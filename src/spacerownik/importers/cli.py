@@ -1,4 +1,4 @@
-"""Wiersz poleceń importu: pobieranie warstw WFS do cache oraz import warstw i planu ogólnego do bazy.
+"""Wiersz poleceń importu: pobieranie warstw WFS do cache oraz import warstw, planu i modeli LoD1 do bazy.
 
 Uruchomienie: `python -m spacerownik.importers <komenda>` albo `spacerownik-import <komenda>`; opis: `--help`.
 Pobieranie i import są osobnymi krokami: import czyta wyłącznie cache, więc da się go powtórzyć bez sieci.
@@ -17,10 +17,24 @@ import psycopg
 from lxml import etree
 
 from spacerownik.config import get_settings
-from spacerownik.importers.load import load_plan, load_wfs_layer
+from spacerownik.importers.citygml import (
+    DEFAULT_CITYGML_DIR,
+    CityGmlError,
+    download_package,
+    package_path,
+    sheet_names,
+)
+from spacerownik.importers.load import load_citygml, load_plan, load_wfs_layer
 from spacerownik.importers.plan import PlanError
 from spacerownik.importers.report import ImportReport
-from spacerownik.importers.sources import DEFAULT_SOURCES_PATH, SourcesError, WfsLayer, WfsSource, load_sources
+from spacerownik.importers.sources import (
+    DEFAULT_SOURCES_PATH,
+    CityGmlSource,
+    SourcesError,
+    WfsLayer,
+    WfsSource,
+    load_sources,
+)
 from spacerownik.importers.wfs import WfsClient, WfsError, create_http_client
 from spacerownik.importers.wfs_cache import DEFAULT_CACHE_DIR, CacheIncompleteError, WfsCache, download_layer
 
@@ -36,6 +50,7 @@ _USER_ERRORS = (
     WfsError,
     CacheIncompleteError,
     PlanError,
+    CityGmlError,
     psycopg.Error,
     httpx2.HTTPStatusError,
     httpx2.TransportError,
@@ -67,6 +82,10 @@ def main(
                 run_load(args, connect)
             case "plan":
                 run_plan(args, connect)
+            case "citygml":
+                run_citygml(args, connect)
+            case "citygml-download":
+                asyncio.run(run_citygml_download(args, http_client_factory))
     except _USER_ERRORS as error:
         print(f"Błąd: {error}", file=sys.stderr)
         return 1
@@ -126,6 +145,30 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="plan nieobowiązujący, używany wyłącznie jako dane badawcze",
     )
+    citygml_dir = argparse.ArgumentParser(add_help=False)
+    citygml_dir.add_argument(
+        "--dir",
+        type=Path,
+        default=DEFAULT_CITYGML_DIR,
+        help=f"katalog pobranych paczek (domyślnie {DEFAULT_CITYGML_DIR})",
+    )
+    citygml = commands.add_parser(
+        "citygml",
+        parents=[common, details, citygml_dir],
+        help="importuje modele 3D budynków LoD1 (zastępuje zawartość tabeli)",
+    )
+    citygml.add_argument(
+        "path",
+        type=Path,
+        nargs="?",
+        help="plik .gml, katalog arkuszy albo paczka .zip (domyślnie paczka pobrana przez citygml-download)",
+    )
+    citygml_download = commands.add_parser(
+        "citygml-download",
+        parents=[common, citygml_dir],
+        help="pobiera paczkę modeli 3D budynków LoD1 z adresu w sources.toml",
+    )
+    citygml_download.add_argument("--refresh", action="store_true", help="pobiera paczkę od nowa")
     return parser
 
 
@@ -137,6 +180,8 @@ def run_sources(args: argparse.Namespace) -> None:
             print(f"  {layer.name} -> {layer.target.value}" + (f" ({layer.title})" if layer.title else ""))
     if sources.plan is not None:
         print(f"plan: kolejność osi {sources.plan.axis_order.value}")
+    if sources.citygml is not None:
+        print(f"citygml: kolejność osi {sources.citygml.axis_order.value}")
 
 
 async def run_download(args: argparse.Namespace, http_client_factory: HttpClientFactory) -> None:
@@ -175,6 +220,34 @@ def run_plan(args: argparse.Namespace, connect: ConnectionFactory) -> None:
     print_report(f"plan {args.file.name}", report, args.details)
 
 
+def run_citygml(args: argparse.Namespace, connect: ConnectionFactory) -> None:
+    source = _citygml_source(args)
+    path = args.path or package_path(source, args.dir)
+    # Arkusze sprawdzane przed połączeniem: zła ścieżka nie łączy się z bazą
+    sheets = sheet_names(path)
+    with connect() as conn:
+        report = load_citygml(conn, path, source.axis_order)
+    print_report(f"citygml {path.name} (arkuszy: {len(sheets)})", report, args.details)
+
+
+async def run_citygml_download(args: argparse.Namespace, http_client_factory: HttpClientFactory) -> None:
+    source = _citygml_source(args)
+    async with http_client_factory() as http:
+        path, downloaded = await download_package(
+            http, source, args.dir, refresh=args.refresh, progress=_bytes_progress(f"citygml {source.file_name}")
+        )
+    size = path.stat().st_size / 1_000_000
+    state = "pobrana" if downloaded else "już pobrana (od nowa: --refresh)"
+    print(f"citygml: paczka {state}: {path}, {size:.1f} MB, arkuszy: {len(sheet_names(path))}")
+
+
+def _citygml_source(args: argparse.Namespace) -> CityGmlSource:
+    sources = load_sources(args.sources)
+    if sources.citygml is None:
+        raise SourcesError(f"Brak sekcji [citygml] w pliku {args.sources}.")
+    return sources.citygml
+
+
 def print_report(title: str, report: ImportReport, details: int) -> None:
     """Podsumowanie importu i pierwsze `details` odrzuconych obiektów oraz ostrzeżeń."""
     print(f"{title}: {report}")
@@ -206,5 +279,23 @@ def _progress(name: str) -> Callable[[int, int], None]:
 
     def report(done: int, total: int) -> None:
         print(f"\r{name}: strony {done}/{total}", end="\n" if done >= total else "", file=sys.stderr, flush=True)
+
+    return report
+
+
+def _bytes_progress(name: str) -> Callable[[int, int | None], None]:
+    """Postęp pobierania paczki w MB w jednym wierszu na stderr (co najmniej co 1 MB)."""
+    shown = -1
+
+    def report(done: int, total: int | None) -> None:
+        nonlocal shown
+        megabytes = done // 1_000_000
+        finished = total is not None and done >= total
+        if megabytes == shown and not finished:
+            return
+        shown = megabytes
+        of_total = f"/{total / 1_000_000:.1f}" if total else ""
+        end = "\n" if finished else ""
+        print(f"\r{name}: {done / 1_000_000:.1f}{of_total} MB", end=end, file=sys.stderr, flush=True)
 
     return report
