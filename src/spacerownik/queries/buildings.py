@@ -1,0 +1,79 @@
+"""Budynek w punkcie mapy i budynek dla punktu adresowego."""
+
+from dataclasses import dataclass
+from datetime import datetime
+
+import psycopg
+from psycopg.rows import class_row
+
+from spacerownik.queries import POINT_2180, geojson
+
+# Punkt adresowy stoi zwykle w obrysie budynku; gdy nie, bierzemy najbliższy budynek w tej odległości (m)
+NEAREST_BUILDING_M = 15.0
+
+# Fragment LATERAL: budynek dla punktu {point} – zawierający go (odległość 0) albo najbliższy w NEAREST_BUILDING_M
+BUILDING_FOR_POINT = f"""
+    SELECT b.id_budynku
+    FROM public.budynek b
+    WHERE ST_DWithin(b.geom, {{point}}, {NEAREST_BUILDING_M})
+    ORDER BY ST_Distance(b.geom, {{point}}), b.id_budynku
+    LIMIT 1
+"""
+
+
+@dataclass(frozen=True)
+class Building:
+    id_budynku: str
+    rodzaj: str | None
+    kondygnacje_nadziemne: int | None
+    kondygnacje_podziemne: int | None
+    data: datetime | None
+    pole_m2: float | None
+    # Adresy z punktów leżących w obrysie, np. "Testowa 1"
+    adresy: list[str]
+    geometry: dict | None
+
+
+_BUILDING_COLUMNS = f"""
+    b.id_budynku, b.rodzaj, b.kondygnacje_nadziemne, b.kondygnacje_podziemne, b.data,
+    ST_Area(b.geom) AS pole_m2,
+    ARRAY(
+        SELECT concat_ws(' ', a.nazwa_ulicy, a.numer_porzadkowy)
+        FROM spacerownik.adres_punkt a
+        WHERE ST_Contains(b.geom, a.geom)
+        ORDER BY a.nazwa_ulicy, a.numer_porzadkowy
+    ) AS adresy,
+    {geojson("b.geom")} AS geometry
+"""
+
+
+def building_at(conn: psycopg.Connection, lon: float, lat: float) -> Building | None:
+    """Budynek, którego obrys zawiera punkt (kliknięcie na mapie); None, gdy w punkcie nie ma budynku."""
+    query = f"""
+        SELECT {_BUILDING_COLUMNS}
+        FROM public.budynek b
+        WHERE ST_Contains(b.geom, {POINT_2180})
+        ORDER BY ST_Area(b.geom)
+        LIMIT 1
+    """
+    with conn.cursor(row_factory=class_row(Building)) as cursor:
+        return cursor.execute(query, {"lon": lon, "lat": lat}).fetchone()
+
+
+def building(conn: psycopg.Connection, id_budynku: str) -> Building | None:
+    """Budynek o podanym identyfikatorze EGiB."""
+    query = f"SELECT {_BUILDING_COLUMNS} FROM public.budynek b WHERE b.id_budynku = %(id)s"
+    with conn.cursor(row_factory=class_row(Building)) as cursor:
+        return cursor.execute(query, {"id": id_budynku}).fetchone()
+
+
+def building_for_address(conn: psycopg.Connection, id_iip: str) -> str | None:
+    """Identyfikator budynku dla punktu adresowego: w obrysie albo najbliższy do `NEAREST_BUILDING_M` metrów."""
+    query = f"""
+        SELECT nearest.id_budynku
+        FROM spacerownik.adres_punkt a
+        CROSS JOIN LATERAL ({BUILDING_FOR_POINT.format(point="a.geom")}) AS nearest
+        WHERE a.id_iip = %(id)s
+    """
+    row = conn.execute(query, {"id": id_iip}).fetchone()
+    return row[0] if row else None

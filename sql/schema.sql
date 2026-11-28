@@ -155,3 +155,20 @@ CREATE TABLE spacerownik.adres_punkt (
 );
 
 CREATE INDEX ix_adres_punkt_id_ulicy_numer_porzadkowy ON spacerownik.adres_punkt (id_ulicy, numer_porzadkowy);
+
+-- Wyszukiwanie adresów i działek (spacerownik.queries.search): bez względu na wielkość liter i polskie znaki
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
+CREATE EXTENSION IF NOT EXISTS unaccent;
+
+-- unaccent jest STABLE (zależy od słownika z search_path), więc nie nadaje się do indeksu; opakowanie ze słownikiem
+-- wskazanym wprost jest IMMUTABLE (sposób z dokumentacji PostgreSQL)
+CREATE FUNCTION spacerownik.f_unaccent(text) RETURNS text
+    LANGUAGE sql IMMUTABLE PARALLEL SAFE STRICT
+    RETURN public.unaccent('public.unaccent'::regdictionary, $1);
+
+-- Tekst adresu "ulica numer" małymi literami bez polskich znaków; to samo wyrażenie jest w zapytaniu wyszukiwania
+CREATE INDEX ix_adres_punkt_adres_trgm ON spacerownik.adres_punkt
+    USING gin (spacerownik.f_unaccent(lower(coalesce(nazwa_ulicy, '') || ' ' || numer_porzadkowy)) public.gin_trgm_ops);
+
+-- Identyfikator działki po prefiksie (LIKE '246401_1.0095.%'); zwykły indeks nie obsługuje LIKE przy kolacji innej niż C
+CREATE INDEX ix_dzialka_id_dzialki_prefix ON dzialka (id_dzialki varchar_pattern_ops);
