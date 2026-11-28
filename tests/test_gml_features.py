@@ -147,3 +147,54 @@ def test_features_are_read_from_file(tmp_path):
     path.write_text(WFS_RESPONSE, encoding="utf-8")
 
     assert len(list(read_features(path))) == 2
+
+
+# Budynek w stylu modeli 3D GUGiK (CityGML 2.0): cityObjectMember, atrybuty generyczne i bryła LoD1
+CITYGML_DOCUMENT = """<?xml version="1.0" encoding="UTF-8"?>
+<CityModel xmlns="http://www.opengis.net/citygml/2.0" xmlns:gml="http://www.opengis.net/gml"
+    xmlns:bldg="http://www.opengis.net/citygml/building/2.0" xmlns:gen="http://www.opengis.net/citygml/generics/2.0">
+  <gml:boundedBy><gml:Envelope><gml:lowerCorner>0 0 0</gml:lowerCorner></gml:Envelope></gml:boundedBy>
+  <cityObjectMember>
+    <bldg:Building gml:id="ID-1">
+      <gen:stringAttribute name="buildingId"><gen:value>30F9FB22</gen:value></gen:stringAttribute>
+      <gen:intAttribute name="liczba"><gen:value>7</gen:value></gen:intAttribute>
+      <gen:stringAttribute name="pusty"><gen:value></gen:value></gen:stringAttribute>
+      <bldg:measuredHeight uom="meter">3.94</bldg:measuredHeight>
+      <bldg:lod1Solid>
+        <gml:Solid srsName="urn:ogc:def:crs,crs:EPSG::2180,crs:EPSG::9651" srsDimension="3"><gml:exterior>
+          <gml:CompositeSurface><gml:surfaceMember><gml:Polygon><gml:exterior><gml:LinearRing>
+            <gml:posList>0 0 248 10 0 248 10 10 248 0 10 248 0 0 248</gml:posList>
+          </gml:LinearRing></gml:exterior></gml:Polygon></gml:surfaceMember></gml:CompositeSurface>
+        </gml:exterior></gml:Solid>
+      </bldg:lod1Solid>
+    </bldg:Building>
+  </cityObjectMember>
+  <cityObjectMember><bldg:Building gml:id="ID-2"/></cityObjectMember>
+</CityModel>
+"""
+
+
+def test_citygml_city_object_members_are_read_as_records():
+    records = _read(CITYGML_DOCUMENT)
+
+    assert [(record.type_name, record.gml_id) for record in records] == [("Building", "ID-1"), ("Building", "ID-2")]
+    assert records[0].value("measuredHeight") == "3.94"
+
+
+def test_citygml_generic_attributes_are_named_by_name_attribute():
+    record = _read(CITYGML_DOCUMENT)[0]
+
+    assert record.value("buildingId") == "30F9FB22"
+    assert record.value("liczba") == "7"
+    assert record.find("pusty") is not None
+    assert record.value("pusty") is None
+    assert record.find("value") is None  # wartości nie trafiają do właściwości o nazwie "value"
+
+
+def test_citygml_solid_is_read_as_geometry_with_height_range():
+    geometry = _read(CITYGML_DOCUMENT)[0].geometry("lod1Solid")
+
+    assert geometry is not None
+    assert geometry.geometry.area == 100.0
+    assert geometry.srs_name == "urn:ogc:def:crs,crs:EPSG::2180,crs:EPSG::9651"
+    assert (geometry.z_min, geometry.z_max) == (248.0, 248.0)

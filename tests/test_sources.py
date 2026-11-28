@@ -82,6 +82,19 @@ def test_plan_section_is_optional(tmp_path):
     assert load_sources(_write(tmp_path, MINIMAL_SOURCE)).plan is None
 
 
+def test_repository_sources_describe_citygml_with_east_north_axes():
+    sources = load_sources(REPOSITORY_SOURCES)
+
+    assert sources.citygml is not None
+    assert sources.citygml.axis_order is AxisOrder.EAST_NORTH
+
+
+def test_citygml_section_is_optional_and_requires_axis_order(tmp_path):
+    assert load_sources(_write(tmp_path, MINIMAL_SOURCE)).citygml is None
+    with pytest.raises(SourcesError, match="axis_order"):
+        load_sources(_write(tmp_path, MINIMAL_SOURCE + "\n[citygml]\n"))
+
+
 @pytest.mark.parametrize(
     ("change", "message"),
     [

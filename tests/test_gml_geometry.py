@@ -224,3 +224,88 @@ def test_point_without_exactly_one_position_is_rejected(fragment):
 
 def test_parse_geometry_dispatches_surfaces_to_surface_parser():
     assert isinstance(parse_geometry(etree.fromstring(_polygon(SQUARE))).geometry, MultiPolygon | Polygon)
+
+
+def _solid(*faces: str, attributes: str = 'srsDimension="3"') -> str:
+    """Bryła Solid z powierzchnią zewnętrzną CompositeSurface z podanych poligonów (GML 3.1 jak w CityGML)."""
+    members = "".join(f"<gml:surfaceMember>{face}</gml:surfaceMember>" for face in faces)
+    return (
+        f"<gml:Solid {GML2} {attributes}><gml:exterior><gml:CompositeSurface>{members}"
+        "</gml:CompositeSurface></gml:exterior></gml:Solid>"
+    )
+
+
+def _face(pos_list: str, hole: str | None = None) -> str:
+    interior = f"<gml:interior><gml:LinearRing><gml:posList>{hole}</gml:posList></gml:LinearRing></gml:interior>"
+    return (
+        f"<gml:Polygon><gml:exterior><gml:LinearRing><gml:posList>{pos_list}</gml:posList></gml:LinearRing>"
+        f"</gml:exterior>{interior if hole else ''}</gml:Polygon>"
+    )
+
+
+# Prostopadłościan 10 × 10 m od 100 do 106 m: podstawa, dwie ściany i dach
+BOX_FACES = (
+    _face("0 0 100 0 10 100 10 10 100 10 0 100 0 0 100"),
+    _face("0 0 100 10 0 100 10 0 106 0 0 106 0 0 100"),
+    _face("10 0 100 10 10 100 10 10 106 10 0 106 10 0 100"),
+    _face("0 0 106 10 0 106 10 10 106 0 10 106 0 0 106"),
+)
+
+
+def test_solid_footprint_is_projection_without_vertical_walls():
+    result = parse_geometry(etree.fromstring(_solid(*BOX_FACES, attributes='srsDimension="3" srsName="urn:x"')))
+
+    assert isinstance(result.geometry, Polygon)
+    assert result.geometry.equals(Polygon([(0, 0), (10, 0), (10, 10), (0, 10)]))
+    assert result.srs_name == "urn:x"
+    assert (result.z_min, result.z_max) == (100.0, 106.0)
+
+
+def test_solid_footprint_keeps_courtyard_as_hole():
+    outer = "0 0 {z} 30 0 {z} 30 30 {z} 0 30 {z} 0 0 {z}"
+    hole = "10 10 {z} 10 20 {z} 20 20 {z} 20 10 {z} 10 10 {z}"
+    wall = "10 10 0 10 20 0 10 20 12 10 10 12 10 10 0"
+    faces = [_face(outer.format(z=0), hole.format(z=0)), _face(wall), _face(outer.format(z=12), hole.format(z=12))]
+
+    result = parse_geometry(etree.fromstring(_solid(*faces)))
+
+    assert result.geometry.area == pytest.approx(800.0)  # 30 × 30 minus dziedziniec 10 × 10
+    assert len(result.geometry.interiors) == 1
+
+
+def test_solid_with_separate_parts_gives_multipolygon():
+    faces = [_face("0 0 0 5 0 0 5 5 0 0 5 0 0 0 0"), _face("20 0 0 25 0 0 25 5 0 20 5 0 20 0 0")]
+
+    result = parse_geometry(etree.fromstring(_solid(*faces)))
+
+    assert isinstance(result.geometry, MultiPolygon)
+    assert result.geometry.area == pytest.approx(50.0)
+
+
+@pytest.mark.parametrize(
+    ("fragment", "message"),
+    [
+        (f"<gml:Solid {GML2}/>", "powierzchni zewnętrznej"),
+        # Same ściany pionowe: rzut bez pola
+        (_solid(BOX_FACES[1], BOX_FACES[2]), "powierzchni poziomych"),
+    ],
+)
+def test_solid_without_horizontal_surface_is_rejected(fragment, message):
+    with pytest.raises(ValueError, match=message):
+        parse_geometry(etree.fromstring(fragment))
+
+
+def test_solid_is_recognized_as_geometry_element():
+    assert is_geometry_element(etree.fromstring(_solid(*BOX_FACES)))
+
+
+def test_two_dimensional_surface_has_no_height_range():
+    result = _parse(_polygon(SQUARE))
+
+    assert (result.z_min, result.z_max) == (None, None)
+
+
+def test_three_dimensional_surface_has_height_range():
+    result = _parse(_polygon("0 0 5 10 0 7 10 10 7 0 10 5 0 0 5", attributes='srsDimension="3"'))
+
+    assert (result.z_min, result.z_max) == (5.0, 7.0)

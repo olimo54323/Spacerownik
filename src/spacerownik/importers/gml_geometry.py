@@ -3,12 +3,14 @@
 Współrzędne zostają w kolejności i układzie z pliku (bez SRID); kolejność osi i przeliczenie do EPSG:2180
 obsługuje moduł `crs`. Obsługiwane: Polygon, Surface (PolygonPatch), MultiSurface, CompositeSurface,
 MultiPolygon (GML 2), pierścienie LinearRing oraz Ring z segmentami LineStringSegment, Arc, ArcString i Circle,
-a także Point i MultiPoint z jednym punktem (punkty adresowe EMUiA).
+a także Point i MultiPoint z jednym punktem (punkty adresowe EMUiA) oraz bryła Solid zamieniana na obrys
+(rzut 2D, bryły LoD1 modeli 3D budynków GUGiK). Przy współrzędnych 3D zapamiętywany jest zakres wysokości Z.
 Przeniesienie `GmlGeometryParser` z GeoBench.
 """
 
 from dataclasses import dataclass
 
+import shapely
 from lxml import etree
 from shapely import MultiPolygon, Polygon
 from shapely import Point as PointGeometry
@@ -22,6 +24,11 @@ SURFACE_TYPES = frozenset({"Polygon", "Surface", "MultiSurface", "CompositeSurfa
 
 POINT_TYPES = frozenset({"Point", "MultiPoint"})
 
+SOLID_TYPES = frozenset({"Solid"})
+
+# Ściana bryły o rzucie mniejszym niż to pole (jednostki układu, w PL-1992 m²) jest pionowa i nie wchodzi do obrysu
+MIN_FOOTPRINT_FACE_AREA = 0.01
+
 # Typy rozpoznawane jako geometria, żeby nie trafiły do atrybutów obiektu; parser ich nie obsługuje
 OTHER_GEOMETRY_TYPES = frozenset(
     {
@@ -34,16 +41,21 @@ OTHER_GEOMETRY_TYPES = frozenset(
     }
 )
 
-GEOMETRY_TYPES = SURFACE_TYPES | POINT_TYPES | OTHER_GEOMETRY_TYPES
+GEOMETRY_TYPES = SURFACE_TYPES | POINT_TYPES | SOLID_TYPES | OTHER_GEOMETRY_TYPES
 
 
 @dataclass(frozen=True)
 class SourceGeometry:
-    """Geometria odczytana z GML: współrzędne z pliku, srsName z elementu i liczba wyprostowanych łuków."""
+    """Geometria odczytana z GML: współrzędne z pliku, srsName z elementu i liczba wyprostowanych łuków.
+
+    `z_min` i `z_max` to zakres trzeciej współrzędnej (wysokości), gdy geometria ma współrzędne 3D.
+    """
 
     geometry: Polygon | MultiPolygon | PointGeometry
     srs_name: str | None
     arc_count: int
+    z_min: float | None = None
+    z_max: float | None = None
 
 
 @dataclass
@@ -64,9 +76,12 @@ def is_geometry_element(element: etree._Element) -> bool:
 
 
 def parse_geometry(element: etree._Element) -> SourceGeometry:
-    """Geometria punktowa albo powierzchniowa, zależnie od typu elementu GML."""
-    if _local_name(element) in POINT_TYPES:
+    """Geometria punktowa, powierzchniowa albo obrys bryły, zależnie od typu elementu GML."""
+    name = _local_name(element)
+    if name in POINT_TYPES:
         return parse_point(element)
+    if name in SOLID_TYPES:
+        return parse_solid(element)
     return parse_surface(element)
 
 
@@ -74,7 +89,34 @@ def parse_surface(element: etree._Element) -> SourceGeometry:
     """Geometria powierzchniowa z elementu GML; ValueError dla nieobsługiwanej lub uszkodzonej geometrii."""
     state = _ParseState()
     geometry = _parse_surface(element, state)
-    return SourceGeometry(geometry, _srs_name(element), state.arc_count)
+    return SourceGeometry(geometry, _srs_name(element), state.arc_count, *_z_range(element))
+
+
+def parse_solid(element: etree._Element) -> SourceGeometry:
+    """Obrys bryły Solid: rzut 2D jej powierzchni zewnętrznej i zakres wysokości Z.
+
+    Ściany pionowe mają rzut o zerowym polu i są pomijane; pozostałe powierzchnie (podstawa i dach) są łączone,
+    więc dziedziniec bryły zostaje otworem obrysu. Bryła bez powierzchni o niezerowym rzucie daje ValueError.
+    """
+    if _local_name(element) not in SOLID_TYPES:
+        raise ValueError(f"Nieobsługiwany typ bryły GML: {_local_name(element)}.")
+    exterior = _gml_children(element, "exterior")
+    if not exterior:
+        raise ValueError("Bryła bez powierzchni zewnętrznej.")
+    state = _ParseState()
+    surface = _parse_surface(_first_child(exterior[0]), state)
+    faces = [
+        face if face.is_valid else shapely.make_valid(face)
+        for face in (surface.geoms if isinstance(surface, MultiPolygon) else [surface])
+        if face.area >= MIN_FOOTPRINT_FACE_AREA
+    ]
+    if not faces:
+        raise ValueError("Bryła nie ma powierzchni poziomych (rzut obrysu ma zerowe pole).")
+    footprint = shapely.unary_union(faces)
+    polygons = [part for part in getattr(footprint, "geoms", [footprint]) if isinstance(part, Polygon)]
+    if not polygons:
+        raise ValueError("Rzut bryły nie zawiera poligonów.")
+    return SourceGeometry(_polygon_or_multi(polygons), _srs_name(element), state.arc_count, *_z_range(element))
 
 
 def parse_point(element: etree._Element) -> SourceGeometry:
@@ -225,6 +267,21 @@ def _parse_positions(text: str, dimension: int) -> list[Point]:
     if len(values) % dimension != 0:
         raise ValueError(f"Liczba wartości ({len(values)}) nie jest wielokrotnością wymiaru {dimension}.")
     return [(values[i], values[i + 1]) for i in range(0, len(values), dimension)]
+
+
+def _z_range(element: etree._Element) -> tuple[float | None, float | None]:
+    """Najmniejsza i największa trzecia współrzędna z posList i pos o wymiarze co najmniej 3; (None, None) dla 2D."""
+    heights: list[float] = []
+    for child in element.iter(etree.Element):
+        qname = etree.QName(child)
+        if qname.localname not in ("posList", "pos") or not is_gml_namespace(qname.namespace):
+            continue
+        dimension = _dimension(child)
+        if dimension < 3:
+            continue
+        values = (child.text or "").split()
+        heights.extend(float(value) for value in values[2::dimension])
+    return (min(heights), max(heights)) if heights else (None, None)
 
 
 def _parse_gml2_coordinates(text: str) -> list[Point]:

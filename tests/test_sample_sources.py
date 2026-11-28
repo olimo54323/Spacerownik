@@ -113,6 +113,19 @@ def test_address_points_lie_in_czestochowa_and_inside_their_building():
     assert building.contains(points[0])
 
 
+def test_citygml_buildings_lie_in_czestochowa_with_declared_axis_order():
+    # Kolejność osi CityGML brana z sources.toml: plik GUGiK ma URN, a mimo to najpierw wschód
+    axis_order = load_sources(Path(__file__).parents[1] / "sources.toml").citygml.axis_order
+    records = list(read_features(DATA / "citygml_lod1.gml"))
+
+    declared = [map_geometry(record.geometry("lod1Solid"), axis_order).geometry for record in records]
+    swapped = map_geometry(records[0].geometry("lod1Solid"), AxisOrder.NORTH_EAST).geometry
+
+    assert len(declared) == 4
+    assert all(_in_czestochowa(geometry) for geometry in declared)
+    assert not _in_czestochowa(swapped)
+
+
 def test_swapped_axis_order_puts_parcels_outside_czestochowa():
     # Dowód decyzji z E0: z odwrotnie zadeklarowaną kolejnością osi geometria trafia poza miasto
     record = _parcels()[0]

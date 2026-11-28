@@ -101,11 +101,18 @@ class PlanSource(_Config):
     axis_order: AxisOrder
 
 
+class CityGmlSource(_Config):
+    """Pliki CityGML z modelami 3D budynków (LoD1 GUGiK); plik albo katalog arkuszy podaje się przy imporcie."""
+
+    axis_order: AxisOrder
+
+
 class Sources(_Config):
     """Wszystkie źródła z pliku konfiguracji."""
 
     wfs: tuple[WfsSource, ...] = ()
     plan: PlanSource | None = None
+    citygml: CityGmlSource | None = None
 
     @model_validator(mode="after")
     def _source_names_are_unique(self) -> Self:

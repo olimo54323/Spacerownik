@@ -65,3 +65,9 @@ sort_by = "ID_MIEJSCOWOSCI"
 [plan]
 # srsName http://www.opengis.net/def/crs/EPSG/0/2177, sprawdzone na danych: najpierw północ (ok. 5,63 mln)
 axis_order = "north_east"
+
+# Modele 3D budynków LoD1 GUGiK (CityGML 2.0, arkusze 1:10 000); plik albo katalog podaje się przy imporcie
+[citygml]
+# srsName urn:ogc:def:crs,crs:EPSG::2180,crs:EPSG::9651 (URN złożony), sprawdzone na danych: najpierw wschód
+# (ok. 500–516 tys.), potem północ (ok. 318–335 tys.) i wysokość
+axis_order = "east_north"

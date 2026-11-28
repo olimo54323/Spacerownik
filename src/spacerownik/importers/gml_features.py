@@ -1,7 +1,9 @@
 """Strumieniowy odczyt obiektów z dokumentu GML (odpowiedź WFS albo plik).
 
-W pamięci jest naraz tylko jeden element członkowski (wfs:member, gml:featureMember, gml:featureMembers).
-Obsługiwane są GML 3.1 i 3.2 oraz WFS 2.0; kolejność elementów i wielkość liter w nazwach pól nie mają znaczenia.
+W pamięci jest naraz tylko jeden element członkowski (wfs:member, gml:featureMember, gml:featureMembers,
+cityObjectMember z CityGML). Obsługiwane są GML 3.1 i 3.2, WFS 2.0 i CityGML 2.0; kolejność elementów i wielkość
+liter w nazwach pól nie mają znaczenia. Atrybuty generyczne CityGML (gen:stringAttribute name="…") są właściwościami
+o nazwie z atrybutu `name`.
 Przeniesienie `GmlFeatureReader` i `FeatureRecord` z GeoBench.
 """
 
@@ -15,6 +17,9 @@ from lxml import etree
 from spacerownik.importers.gml_geometry import SourceGeometry, is_geometry_element, is_gml_namespace, parse_geometry
 
 WFS_NAMESPACE_PREFIX = "http://www.opengis.net/wfs"
+# CityGML 1.0 i 2.0: moduł główny (cityObjectMember) i atrybuty generyczne mają przestrzenie nazw z tym początkiem
+CITYGML_NAMESPACE_PREFIX = "http://www.opengis.net/citygml"
+CITYGML_GENERICS_NAMESPACE_PREFIX = "http://www.opengis.net/citygml/generics"
 _XLINK_HREF = "{http://www.w3.org/1999/xlink}href"
 _XLINK_TITLE = "{http://www.w3.org/1999/xlink}title"
 
@@ -95,6 +100,8 @@ def _is_member(element: etree._Element) -> bool:
     qname = etree.QName(element)
     if qname.localname == "member":
         return qname.namespace is not None and qname.namespace.startswith(WFS_NAMESPACE_PREFIX)
+    if qname.localname == "cityObjectMember":
+        return qname.namespace is not None and qname.namespace.startswith(CITYGML_NAMESPACE_PREFIX)
     return qname.localname in ("featureMember", "featureMembers") and is_gml_namespace(qname.namespace)
 
 
@@ -110,6 +117,12 @@ def _read_property(element: etree._Element, record: FeatureRecord) -> None:
     qname = etree.QName(element)
     if qname.localname == "boundedBy" and is_gml_namespace(qname.namespace):
         return  # zasięg obiektu – nie jest atrybutem
+    if _is_generic_attribute(element):
+        # <gen:stringAttribute name="buildingId"><gen:value>…</gen:value></gen:stringAttribute>
+        value = next((child for child in _elements(element) if etree.QName(child).localname == "value"), None)
+        text = (value.text or "").strip() if value is not None else ""
+        record.properties.append(FeatureProperty(element.get("name"), text or None))
+        return
 
     children = _elements(element)
     geometry_element = next((child for child in children if is_geometry_element(child)), None)
@@ -130,6 +143,17 @@ def _read_property(element: etree._Element, record: FeatureRecord) -> None:
     text = (element.text or "").strip()
     record.properties.append(
         FeatureProperty(qname.localname, text or None, element.get(_XLINK_HREF), element.get(_XLINK_TITLE))
+    )
+
+
+def _is_generic_attribute(element: etree._Element) -> bool:
+    """Atrybut generyczny CityGML z nazwą (stringAttribute, intAttribute, doubleAttribute, dateAttribute…)."""
+    qname = etree.QName(element)
+    return (
+        qname.namespace is not None
+        and qname.namespace.startswith(CITYGML_GENERICS_NAMESPACE_PREFIX)
+        and qname.localname.endswith("Attribute")
+        and element.get("name") is not None
     )
 
 
