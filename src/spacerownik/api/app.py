@@ -7,9 +7,13 @@ from typing import Annotated, Literal
 
 import psycopg
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.responses import JSONResponse
 from psycopg_pool import ConnectionPool, PoolTimeout
 from pydantic import BaseModel
 
+# get_pool i get_initial_import są też importowane z tego modułu (testy podmieniają je w dependency_overrides)
+from spacerownik.api.deps import DB_TIMEOUT_S, get_initial_import, get_pool
+from spacerownik.api.map import router as map_router
 from spacerownik.config import Settings, get_settings
 from spacerownik.db.pool import create_pool
 from spacerownik.importers.initial import (
@@ -22,7 +26,7 @@ from spacerownik.importers.initial import (
 )
 
 # Ile sekund /api/health czeka na wolne połączenie z bazą, zanim zgłosi jej niedostępność
-HEALTH_DB_TIMEOUT_S = 2.0
+HEALTH_DB_TIMEOUT_S = DB_TIMEOUT_S
 # Ile sekund zasilenie uruchamiane przy starcie czeka, aż baza zacznie przyjmować połączenia
 INITIAL_IMPORT_DB_WAIT_S = 60.0
 
@@ -62,14 +66,14 @@ app = FastAPI(
 )
 
 
-def get_pool(request: Request) -> ConnectionPool:
-    """Zależność FastAPI: pula połączeń utworzona przy starcie. Testy podmieniają ją na atrapę."""
-    return request.app.state.pool
+app.include_router(map_router)
 
 
-def get_initial_import(request: Request) -> InitialImportRunner:
-    """Zależność FastAPI: zasilenie bazy utworzone przy starcie. Testy podmieniają je na atrapę."""
-    return request.app.state.initial_import
+@app.exception_handler(PoolTimeout)
+@app.exception_handler(psycopg.OperationalError)
+def database_unavailable(request: Request, error: Exception) -> JSONResponse:
+    """Niedostępna baza w endpointach mapy: 503 z opisem zamiast błędu 500."""
+    return JSONResponse(status_code=503, content={"detail": "Baza danych nie odpowiada."})
 
 
 class HealthResponse(BaseModel):

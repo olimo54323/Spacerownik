@@ -1,0 +1,198 @@
+"""Testy endpointów mapy bez bazy: pula połączeń jest atrapą, a funkcje zapytań są podmieniane."""
+
+from contextlib import contextmanager
+from datetime import UTC, datetime
+from decimal import Decimal
+
+import psycopg
+import pytest
+from fastapi.testclient import TestClient
+from psycopg_pool import PoolTimeout
+
+from spacerownik.api import map as map_api
+from spacerownik.api.app import app, get_pool
+from spacerownik.queries.buildings import Building
+from spacerownik.queries.parcels import Parcel, ParcelBuilding, ParcelDetails, ParcelRegulation, ZonePart
+from spacerownik.queries.search import SearchResult
+from spacerownik.queries.status import DataStatus
+
+CONNECTION = object()
+SQUARE = {"type": "MultiPolygon", "coordinates": [[[[19.1, 50.8], [19.2, 50.8], [19.2, 50.9], [19.1, 50.8]]]]}
+PARCEL = Parcel("246401_1.9999.1", "1", "9999", "9999", "246401_1", "Częstochowa", None, 400.0, SQUARE)
+BUILDING = Building("246401_1.9999.1_BUD", "110", None, None, None, 100.0, ["Testowa 1"], SQUARE)
+
+
+class FakePool:
+    @contextmanager
+    def connection(self, timeout=None):
+        yield CONNECTION
+
+
+class UnavailablePool:
+    def connection(self, timeout=None):
+        raise PoolTimeout("brak połączenia z bazą")
+
+
+class BrokenPool:
+    def connection(self, timeout=None):
+        raise psycopg.OperationalError("server closed the connection unexpectedly")
+
+
+@pytest.fixture
+def client():
+    def make(pool=None):
+        app.dependency_overrides[get_pool] = lambda: pool or FakePool()
+        return TestClient(app)
+
+    yield make
+    app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def calls(monkeypatch):
+    """Podmienia funkcje zapytań; zapisuje argumenty i zwraca wartość ustawioną w `calls.result`."""
+
+    class Calls(list):
+        result = None
+
+    recorded = Calls()
+
+    def fake(name):
+        def query(conn, *args):
+            assert conn is CONNECTION
+            recorded.append((name, *args))
+            return recorded.result
+
+        return query
+
+    monkeypatch.setattr(map_api.search, "search", fake("search"))
+    monkeypatch.setattr(map_api.parcels, "parcel_at", fake("parcel_at"))
+    monkeypatch.setattr(map_api.parcels, "parcel_details", fake("parcel_details"))
+    monkeypatch.setattr(map_api.buildings, "building_at", fake("building_at"))
+    monkeypatch.setattr(map_api.buildings, "building", fake("building"))
+    monkeypatch.setattr(map_api.status, "data_status", fake("data_status"))
+    return recorded
+
+
+def test_search_passes_query_and_limit(client, calls):
+    calls.result = [SearchResult("adres", "Testowa 1, Częstochowa", "0a1b", 19.1, 50.8, "246401_1.9999.1", "B1")]
+
+    response = client().get("/api/search", params={"q": "testowa 1", "limit": 5})
+
+    assert response.status_code == 200
+    assert response.json() == [
+        {
+            "kind": "adres",
+            "label": "Testowa 1, Częstochowa",
+            "id": "0a1b",
+            "lon": 19.1,
+            "lat": 50.8,
+            "id_dzialki": "246401_1.9999.1",
+            "id_budynku": "B1",
+        }
+    ]
+    assert calls == [("search", "testowa 1", 5)]
+
+
+@pytest.mark.parametrize("limit", [0, 51])
+def test_search_limit_out_of_range_is_rejected(client, calls, limit):
+    assert client().get("/api/search", params={"q": "testowa", "limit": limit}).status_code == 422
+    assert calls == []
+
+
+def test_parcel_at_returns_parcel_with_geojson(client, calls):
+    calls.result = PARCEL
+
+    response = client().get("/api/parcels/at", params={"lon": 19.15, "lat": 50.81})
+
+    assert response.status_code == 200
+    assert response.json()["id_dzialki"] == "246401_1.9999.1"
+    assert response.json()["geometry"] == SQUARE
+    assert calls == [("parcel_at", 19.15, 50.81)]
+
+
+def test_point_without_parcel_or_building_is_404(client, calls):
+    for path in ("/api/parcels/at", "/api/buildings/at"):
+        response = client().get(path, params={"lon": 19.15, "lat": 50.81})
+        assert response.status_code == 404
+        assert response.json()["detail"].endswith("w tym punkcie.")
+
+
+@pytest.mark.parametrize("params", [{"lon": 181, "lat": 50}, {"lon": 19, "lat": -91}, {"lon": "x", "lat": 50}])
+def test_invalid_coordinates_are_rejected(client, calls, params):
+    assert client().get("/api/parcels/at", params=params).status_code == 422
+    assert calls == []
+
+
+def test_parcel_details_serialize_zones_with_decimal_parameters(client, calls):
+    zone = ZonePart(
+        "1SU", "SU", "StrefaUslugowa", 200.0, 0.5, Decimal("1.5"), None, Decimal("24.00"), None, "Plan", True
+    )
+    regulation = ParcelRegulation("ObszarUzupelnieniaZabudowy", "1OUZ", None, 100.0, True)
+    building = ParcelBuilding("246401_1.9999.1_BUD", "110", None, 100.0)
+    calls.result = ParcelDetails(PARCEL, [building], [zone], [regulation])
+
+    response = client().get("/api/parcel", params={"id": "246401_1.9999.1"})
+
+    body = response.json()
+    assert response.status_code == 200
+    assert body["parcel"]["id_dzialki"] == "246401_1.9999.1"
+    assert body["buildings"][0]["id_budynku"] == "246401_1.9999.1_BUD"
+    assert body["zones"][0]["maks_wysokosc_zabudowy"] == 24.0
+    assert body["zones"][0]["maks_nadziemna_intensywnosc_zabudowy"] == 1.5
+    assert body["zones"][0]["dane_badawcze"] is True
+    assert body["regulations"][0]["oznaczenie"] == "1OUZ"
+    # Ukośnik w identyfikatorze działki przechodzi w parametrze zapytania
+    assert calls == [("parcel_details", "246401_1.9999.1")]
+
+
+def test_unknown_parcel_and_building_are_404(client, calls):
+    assert client().get("/api/parcel", params={"id": "246401_1.9999.999"}).json() == {
+        "detail": "Brak działki 246401_1.9999.999."
+    }
+    assert client().get("/api/building", params={"id": "X"}).status_code == 404
+
+
+def test_building_at_returns_addresses(client, calls):
+    calls.result = BUILDING
+
+    body = client().get("/api/buildings/at", params={"lon": 19.15, "lat": 50.81}).json()
+
+    assert body["id_budynku"] == "246401_1.9999.1_BUD"
+    assert body["adresy"] == ["Testowa 1"]
+
+
+def test_data_status_reports_empty_database(client, calls):
+    calls.result = DataStatus(0, 0, 0, 0, 0, 0, 0, None, None)
+
+    body = client().get("/api/data/status").json()
+
+    assert body["empty"] is True
+    assert body["adresy_pobrano"] is None
+
+
+def test_data_status_with_data(client, calls):
+    calls.result = DataStatus(3, 3, 2, 1, 1, 2, 1, datetime(2026, 11, 20, 8, 30, tzinfo=UTC), True)
+
+    body = client().get("/api/data/status").json()
+
+    assert body["empty"] is False
+    assert body["dzialki"] == 3
+    assert body["plan_dane_badawcze"] is True
+    assert body["adresy_pobrano"].startswith("2026-11-20T08:30:00")
+
+
+@pytest.mark.parametrize("pool", [UnavailablePool(), BrokenPool()])
+def test_unavailable_database_is_503(client, calls, pool):
+    response = client(pool).get("/api/search", params={"q": "testowa"})
+
+    assert response.status_code == 503
+    assert response.json() == {"detail": "Baza danych nie odpowiada."}
+
+
+def test_openapi_describes_map_endpoints(client):
+    paths = client().get("/openapi.json").json()["paths"]
+
+    for path in ("/api/search", "/api/parcels/at", "/api/parcel", "/api/buildings/at", "/api/building"):
+        assert "get" in paths[path]
+    assert "/api/data/status" in paths
