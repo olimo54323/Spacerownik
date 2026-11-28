@@ -32,7 +32,7 @@ Adres bazowy przy uruchomieniu przez Docker Compose: `http://localhost:8000`.
 | GET | `/api/health` | system | stan serwera i bazy danych |
 | POST | `/api/import/initial` | import | inicjalne zasilenie pustej bazy w tle |
 | GET | `/api/import/status` | import | stan zasilenia |
-| GET | `/api/data/status` | mapa | liczby obiektów w bazie, pusta baza, plan badawczy |
+| GET | `/api/data/status` | mapa | liczby obiektów w bazie (także brył LoD1 i wysokości), pusta baza, plan badawczy |
 | GET | `/api/search` | mapa | wyszukiwanie szybkie (adres, działka, budynek, plan ogólny) |
 | GET | `/api/search/adres` | mapa | wyszukiwanie szczegółowe adresu |
 | GET | `/api/search/dzialka` | mapa | wyszukiwanie szczegółowe działki |
@@ -42,7 +42,7 @@ Adres bazowy przy uruchomieniu przez Docker Compose: `http://localhost:8000`.
 | GET | `/api/parcels/at` | mapa | działka w punkcie |
 | GET | `/api/parcel` | mapa | działka z budynkami, częściami w strefach i regulacjami |
 | GET | `/api/buildings/at` | mapa | budynek w punkcie |
-| GET | `/api/building` | mapa | budynek z adresami |
+| GET | `/api/building` | mapa | budynek z adresami i wysokością |
 | GET | `/api/zone` | mapa | strefa planu ogólnego |
 | GET | `/api/regulation` | mapa | regulacja planu ogólnego |
 | GET | `/api/tiles/{layer}/{z}/{x}/{y}.pbf` | mapa | kafelek wektorowy warstwy |
@@ -117,7 +117,7 @@ Model `ImportStatusResponse`:
 | `status` | string | `idle`, `running`, `done`, `skipped`, `failed` |
 | `step` | string albo `null` | bieżący krok, np. `import powiat-2464/budynki`; `null` poza przebiegiem |
 | `pages_done`, `pages_total` | int albo `null` | postęp pobierania stron bieżącej warstwy |
-| `results` | lista | wynik każdej warstwy i planu: `name`, `read`, `saved`, `rejected`, `warnings`, `duration_s` |
+| `results` | lista | wynik każdej warstwy, LoD1 (`citygml 2464.zip`), wysokości (`wysokości budynków`) i planu: `name`, `read`, `saved`, `rejected`, `warnings`, `duration_s` |
 | `message` | string albo `null` | powód pominięcia (`skipped`) albo komunikat błędu (`failed`) |
 | `started_utc`, `finished_utc` | data i czas (UTC) albo `null` | początek i koniec ostatniego przebiegu |
 
@@ -138,7 +138,9 @@ Liczby obiektów w bazie i stan danych; interfejs na tej podstawie pokazuje bane
 | `dzialki`, `budynki`, `adresy`, `miejscowosci`, `akty`, `strefy`, `regulacje` | int | liczby wierszy tabel |
 | `adresy_pobrano` | data i czas albo `null` | kiedy pobrano adresy z EMUiA |
 | `plan_dane_badawcze` | bool albo `null` | plan w bazie jest nieobowiązujący (dane badawcze); `null` bez planu |
-| `empty` | bool | baza bez działek, budynków, adresów i aktów – do inicjalnego zasilenia |
+| `budynki_lod1` | int | liczba brył LoD1 (`spacerownik.budynek_lod1`) |
+| `wysokosci_lod1`, `wysokosci_domyslne` | int | budynki EGiB z wysokością z dopasowanej bryły i z wysokością domyślną |
+| `empty` | bool | baza bez działek, budynków, adresów i aktów – do inicjalnego zasilenia (bryły i wysokości się nie liczą) |
 
 ### GET /api/search
 
@@ -230,7 +232,7 @@ nieznanej działki.
 | Pole | Zawartość |
 |---|---|
 | `parcel` | `id_dzialki`, `numer_dzialki`, `numer_obrebu`, `nazwa_obrebu`, `numer_jednostki`, `nazwa_gminy`, `data`, `pole_m2`, `geometry` (GeoJSON) |
-| `buildings` | budynki przecinające działkę: `id_budynku`, `rodzaj`, `kondygnacje_nadziemne`, `pole_m2` |
+| `buildings` | budynki przecinające działkę: `id_budynku`, `rodzaj`, `kondygnacje_nadziemne`, `pole_m2`, `wysokosc_m`, `zrodlo_wysokosci` |
 | `zones` | części działki w strefach: `oznaczenie`, `symbol`, `nazwa`, `lokalny_id`, `pole_m2` i `udzial` części, parametry zabudowy strefy, `profile_podstawowe` i `profile_dodatkowe` (nazwy profili), `akt_tytul`, `dane_badawcze` |
 | `regulations` | regulacje przecinające działkę: `rodzaj`, `oznaczenie`, `nazwa`, `lokalny_id`, `pole_m2` części wspólnej, `dane_badawcze` |
 
@@ -240,7 +242,16 @@ nie jest stanem prawnym.
 ### GET /api/building?id=
 
 Budynek EGiB (`BuildingResponse`): `id_budynku`, `rodzaj`, kondygnacje nadziemne i podziemne, `data`, `pole_m2`,
-`adresy` (adresy, których punkty leżą w obrysie) i `geometry`; 404 dla nieznanego budynku.
+`adresy` (adresy, których punkty leżą w obrysie), `geometry`, `wysokosc_m` i `zrodlo_wysokosci`; 404 dla
+nieznanego budynku.
+
+`zrodlo_wysokosci` to `lod1` (wysokość dopasowanej bryły LoD1 GUGiK) albo `domyslna` (mediana wysokości budynków
+tego samego rodzaju); obie wysokości są `null`, dopóki po imporcie budynków nie przeliczono wysokości.
+
+```json
+{"id_budynku":"246401_1.9999.1_BUD","rodzaj":"m","kondygnacje_nadziemne":2,"pole_m2":100.0,
+ "adresy":["Testowa 1"],"wysokosc_m":6.5,"zrodlo_wysokosci":"lod1", "...": "..."}
+```
 
 ### GET /api/zone?id= i GET /api/regulation?id=
 
@@ -262,7 +273,7 @@ jest taka sama jak `layer`.
 | `layer` | Od poziomu | Atrybuty |
 |---|---|---|
 | `dzialki` | 14 | `id_dzialki`, `numer_dzialki` |
-| `budynki` | 14 | `id_budynku`, `rodzaj`, `kondygnacje_nadziemne` |
+| `budynki` | 14 | `id_budynku`, `rodzaj`, `kondygnacje_nadziemne`, `wysokosc` (m, liczba), `zrodlo_wysokosci` (`lod1`, `domyslna`) – wysokość i kolor brył w widoku 3D |
 | `strefy` | 10 | `oznaczenie`, `symbol`, `nazwa`, `maks_wysokosc_zabudowy`, `dane_badawcze` |
 | `regulacje` | 12 | `rodzaj`, `oznaczenie`, `dane_badawcze` |
 
@@ -281,7 +292,7 @@ kafelki do poziomu 16 i powyżej go powiększa.
 |---|---|---|
 | WFS EGiB powiatu częstochowskiego (`geoportal.czestochowa.pl/wfs2464_egib`) | WFS 2.0.0, GML 3.2 | działki i budynki |
 | WFS EMUiA gminy Częstochowa (`geoportal.czestochowa.pl/wfs2464011_emuia`) | WFS 2.0.0, GML 3.2 | punkty adresowe i miejscowości (wyszukiwanie budynku po adresie) |
-| Modele 3D budynków GUGiK (`opendata.geoportal.gov.pl`, WMS `ModeleBudynkow3D`) | CityGML 2.0, WMS 1.3.0 | wysokości i bryły budynków |
+| Modele 3D budynków GUGiK (`opendata.geoportal.gov.pl`, WMS `ModeleBudynkow3D`) | CityGML 2.0 (paczka ZIP LoD1), WMS 1.3.0 (adres paczki) | wysokości i bryły budynków |
 | OpenStreetMap | kafelki mapy | podkład mapy |
 
 Szczegóły źródeł: [Źródła danych](data-sources.md). Klasy i funkcje pakietu: [Referencja API](reference.md).

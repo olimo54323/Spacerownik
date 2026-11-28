@@ -2,13 +2,17 @@
 
 Dane trafiają do bazy w dwóch krokach. Najpierw **pobranie** warstw WFS stronami do cache na dysku, potem **import**
 z cache do PostGIS. Import nie korzysta z sieci, więc da się go powtórzyć (np. po odtworzeniu bazy) w kilkadziesiąt
-sekund. Plan ogólny jest plikiem GML, więc importuje się go od razu z pliku. Aplikacja czyta dane wyłącznie z bazy.
+sekund. Plan ogólny jest plikiem GML, więc importuje się go od razu z pliku. Modele 3D budynków LoD1 GUGiK to
+paczka ZIP: pobranie do `data/citygml/`, potem import; po imporcie budynków i LoD1 przeliczane są wysokości budynków.
+Aplikacja czyta dane wyłącznie z bazy.
 
 ```mermaid
 flowchart LR
     wfs[Usługi WFS<br/>EGiB, EMUiA] -- download --> cache[(data/cache<br/>strony GML + manifest)]
     cache -- load --> db[(PostGIS)]
     plan[Plik GML<br/>planu ogólnego] -- plan --> db
+    gugik[Paczka LoD1<br/>opendata GUGiK] -- citygml-download --> citygml[(data/citygml<br/>2464.zip)]
+    citygml -- citygml --> db
     db --> app[Aplikacja]
 ```
 
@@ -23,6 +27,8 @@ spacerownik-import download emuia-2464011
 spacerownik-import load powiat-2464
 spacerownik-import load emuia-2464011
 spacerownik-import plan <ścieżka>\planOgolnyGminy.gml --dane-badawcze
+spacerownik-import citygml-download
+spacerownik-import citygml
 ```
 
 `spacerownik-import` to skrót do `python -m spacerownik.importers`; obie postacie działają tak samo.
@@ -45,24 +51,28 @@ tego ograniczenia nie ma.
 
 | Komenda | Działanie |
 |---|---|
-| `sources` | wypisuje źródła WFS z warstwami i tabelami docelowymi oraz kolejność osi planu |
+| `sources` | wypisuje źródła WFS z warstwami i tabelami docelowymi oraz kolejność osi planu i CityGML |
 | `download <źródło>` | pobiera warstwy źródła do cache, pokazując postęp stron na stderr |
-| `load <źródło>` | importuje warstwy z cache do bazy, każdą w osobnej transakcji, z raportem każdej warstwy |
+| `load <źródło>` | importuje warstwy z cache do bazy, każdą w osobnej transakcji, z raportem każdej warstwy; po imporcie budynków przelicza wysokości |
 | `plan <plik>` | importuje akt planowania ze strefami i regulacjami z pliku GML |
+| `citygml-download` | pobiera paczkę LoD1 z adresu `[citygml].url` do `data/citygml/`, pokazując postęp w MB; istniejącą paczkę zostawia |
+| `citygml [ścieżka]` | importuje bryły LoD1 z pliku `.gml`, katalogu arkuszy albo paczki `.zip` (domyślnie paczka z `citygml-download`) i przelicza wysokości |
+| `heights` | tylko przelicza wysokości budynków EGiB z brył LoD1 (np. po ręcznej zmianie danych) |
 
 | Opcja | Komendy | Znaczenie |
 |---|---|---|
 | `--sources PLIK` | wszystkie | plik konfiguracji źródeł (domyślnie `sources.toml` w katalogu roboczym) |
 | `--layer WARSTWA` | `download`, `load` | tylko ta warstwa; można podać kilka razy (domyślnie wszystkie) |
 | `--cache-dir KATALOG` | `download`, `load` | katalog cache (domyślnie `data/cache`) |
-| `--refresh` | `download` | pobiera wszystkie strony od nowa (nowy manifest i nowa data pobrania) |
-| `--details N` | `load`, `plan` | ile odrzuconych obiektów i ostrzeżeń wypisać (domyślnie 10) |
+| `--refresh` | `download`, `citygml-download` | pobiera wszystkie strony (paczkę) od nowa (nowy manifest i nowa data pobrania) |
+| `--dir KATALOG` | `citygml-download`, `citygml` | katalog paczek LoD1 (domyślnie `data/citygml`) |
+| `--details N` | `load`, `plan`, `citygml` | ile odrzuconych obiektów i ostrzeżeń wypisać (domyślnie 10) |
 | `--dane-badawcze` | `plan` | oznacza plan jako nieobowiązujący, używany wyłącznie jako dane badawcze |
 
 | Kod wyjścia | Znaczenie |
 |---|---|
 | 0 | komenda wykonana |
-| 1 | błąd konfiguracji, usługi WFS, niekompletny cache, błędny plik planu albo brak połączenia z bazą; wypisany sam komunikat |
+| 1 | błąd konfiguracji, usługi WFS, niekompletny cache, błędny plik planu, brak plików CityGML albo uszkodzona paczka, brak połączenia z bazą; wypisany sam komunikat |
 | 2 | błędne argumenty wywołania |
 | 130 | przerwano (Ctrl+C); ponowny `download` dociągnie tylko brakujące strony |
 
@@ -100,6 +110,15 @@ Ponowny `download` bez `--refresh` dociąga tylko brakujące strony. Gdy konfigu
   powtórzony profil strefy jest pomijany. Profile nie wchodzą do liczby „zapisane” w raporcie.
 - Obiekty innych typów są pomijane, obiekt bez wymaganego pola jest odrzucany z powodem, a powtórzony identyfikator
   (np. na styku stron) pomijany jako duplikat – wygrywa pierwszy.
+- `citygml` **zastępuje całą tabelę** `spacerownik.budynek_lod1`. Paczka ZIP jest czytana strumieniowo, bez
+  rozpakowania, arkusz po arkuszu; ścieżka bez plików `.gml` jest błędem jeszcze przed połączeniem z bazą.
+  Budynek bez `gml:id` albo bez dodatniej wysokości jest odrzucany.
+- Po imporcie budynków (`load` warstwy z `target = "budynek"`) i po `citygml` **wysokości budynków są przeliczane**
+  od nowa (`spacerownik.budynek_wysokosc`; reguły dopasowania w [Źródłach danych](data-sources.md#6-modele-3d-budynkow-gugik)).
+  Wynik pod raportem: `wysokości budynków: z LoD1 49060, domyślne 13180; czas 6.8 s`.
+- `citygml-download` zapisuje paczkę przez plik tymczasowy i przed podmianą sprawdza, że jest archiwum ZIP
+  z arkuszami `.gml`; strona błędu serwera nie nadpisze poprzedniej paczki. Katalog `data/citygml/` jest w
+  `.gitignore` – paczek nie dodaje się do repozytorium.
 
 Raport każdej warstwy:
 
@@ -129,7 +148,10 @@ naprawione 0, odrzucone 0, łuki 0; czas 19.4 s
 | EMUiA: miejscowości | 1 | 1 | | – |
 | Plan ogólny | 2 498 | 2 497 | 1 akt, 2 039 stref, 457 regulacji; pominięty 1 dokument formalny; 3 strefy z naprawionym samoprzecięciem; profile stref: 11 476 podstawowych i 1 645 dodatkowych | 2,1 s |
 
-Liczby EGiB rosną z czasem, bo usługa udostępnia bieżący stan ewidencji.
+| LoD1 2024 (44 arkusze) | 48 301 | 48 301 | wysokości: 49 060 budynków EGiB z LoD1, 13 180 domyślnych (przeliczenie 6,8 s) | 41,5 s |
+
+Liczby EGiB rosną z czasem, bo usługa udostępnia bieżący stan ewidencji. Wiersz LoD1 pochodzi z importu z
+2026-11-28.
 
 ## 6. Kontrola w bazie
 
@@ -164,11 +186,30 @@ SELECT kod, max(nazwa), count(*) FROM spacerownik.strefa_profil
 WHERE rodzaj = 'podstawowy' GROUP BY kod ORDER BY 3 DESC LIMIT 10;
 ```
 
+Wysokości budynków: liczba według źródła, jakość dopasowania do brył LoD1 i najwyższe bryły:
+
+```sql
+SELECT zrodlo, count(*) FROM spacerownik.budynek_wysokosc GROUP BY zrodlo;
+SELECT count(*) FILTER (WHERE pokrycie >= 0.9) AS pokrycie_od_0_9,
+       count(*) FILTER (WHERE pokrycie < 0.5) AS pokrycie_ponizej_0_5
+FROM spacerownik.budynek_wysokosc WHERE zrodlo = 'lod1';
+SELECT id_lod1, wysokosc_m FROM spacerownik.budynek_lod1 ORDER BY wysokosc_m DESC LIMIT 5;
+```
+
+Wysokość jest dopasowana także przy pokryciu poniżej 0,5 budynku, gdy część wspólna to co najmniej połowa bryły.
+
 ## 7. Inicjalne zasilenie z aplikacji
 
-Pustą bazę może zasilić sama aplikacja: pobiera warstwy WFS, których brak w cache (warstwy z kompletnym cache
-importuje bez sieci), importuje je i na końcu plan ogólny z pliku, jeśli go podano. To te same kroki co
-`download`, `load` i `plan` z wiersza poleceń.
+Pustą bazę może zasilić sama aplikacja. Kolejne kroki:
+
+1. warstwy WFS – pobiera te, których brak w cache (warstwy z kompletnym cache importuje bez sieci), i importuje;
+2. bryły LoD1, gdy `sources.toml` ma sekcję `[citygml]` – z katalogu `SPACEROWNIK_CITYGML_DIR`: paczka
+   `2464.zip`, jeśli jest; inaczej arkusze `.gml` z katalogu; inaczej pobiera paczkę z `[citygml].url`;
+3. wysokości budynków – zawsze, także bez LoD1 (wtedy każdy budynek dostaje 3 m);
+4. plan ogólny z pliku, jeśli go podano.
+
+To te same kroki co `download`, `load`, `citygml-download`, `citygml` i `plan` z wiersza poleceń. Sekcja
+`[citygml]` bez adresu i bez arkuszy w katalogu to błąd zgłaszany przed połączeniem z bazą.
 
 Zasilenie działa **tylko na pustej bazie** – bez wierszy w `dzialka`, `budynek`, `spacerownik.adres_punkt`
 i `akt_planowania`. Nie nadpisze więc danych i nie wymaga uprawnień administratora. Aktualizacja zasilonej bazy
@@ -192,8 +233,8 @@ curl.exe http://localhost:8000/api/import/status
 | Stan | Znaczenie |
 |---|---|
 | `idle` | zasilenia nie uruchamiano od startu aplikacji |
-| `running` | trwa; `step` to bieżący krok (np. `pobieranie powiat-2464/dzialki`), `pages_done`/`pages_total` – postęp pobierania stron |
-| `done` | zakończone; `results` – wynik każdej warstwy i planu (odczytane, zapisane, odrzucone, ostrzeżenia, czas) |
+| `running` | trwa; `step` to bieżący krok (np. `pobieranie powiat-2464/dzialki`, `pobieranie citygml 2464.zip`, `wysokości budynków`), `pages_done`/`pages_total` – postęp pobierania stron WFS |
+| `done` | zakończone; `results` – wynik każdej warstwy, LoD1 (`citygml 2464.zip`), wysokości (`wysokości budynków`) i planu (odczytane, zapisane, odrzucone, ostrzeżenia, czas) |
 | `skipped` | baza miała dane albo zasila ją inny proces aplikacji; nic nie zmieniono, powód w `message` |
 | `failed` | błąd (np. brak pliku planu, usługa WFS, baza); komunikat w `message`, szczegóły w logu kontenera |
 
@@ -205,6 +246,7 @@ Ustawienia w `.env` (Docker Compose przekazuje je do kontenera aplikacji):
 | `SPACEROWNIK_PLAN_FILE` | brak | plik GML planu ogólnego; brak – zasilenie tylko z usług WFS |
 | `SPACEROWNIK_PLAN_DANE_BADAWCZE` | `true` | plan zapisywany jako dane badawcze (plan nieobowiązujący) |
 | `SPACEROWNIK_CACHE_DIR` | `data/cache` | katalog cache WFS |
+| `SPACEROWNIK_CITYGML_DIR` | `data/citygml` | katalog paczki LoD1 (pobieranej, gdy jej brak) albo arkuszy `.gml` |
 | `SPACEROWNIK_SOURCES` | `sources.toml` | plik konfiguracji źródeł |
 
 Ścieżki są względne do katalogu roboczego aplikacji: w kontenerze `/app`, więc plik planu musi leżeć w `data/`
@@ -215,7 +257,9 @@ Apostrofy wokół wartości w `.env` są dopuszczalne.
 - Dwa zasilenia naraz wyklucza stan przebiegu w aplikacji i blokada doradcza PostgreSQL
   (`pg_try_advisory_lock`), także między procesami.
 - Każda warstwa jest zatwierdzana osobno; po błędzie w połowie baza ma już część danych, więc ponowne zasilenie
-  się nie uruchomi – dokończ komendami `spacerownik-import load` i `plan`.
+  się nie uruchomi – dokończ komendami `spacerownik-import load`, `citygml` i `plan`.
+- Banner „Baza zasilona” w interfejsie sumuje pole „zapisane” wszystkich kroków, więc liczy też bryły LoD1
+  i wiersze wysokości (budynki drugi raz).
 - W Linuksie pobieranie w kontenerze może nie mieć prawa zapisu do `./data` (patrz [Szybki przebieg](#1-szybki-przebieg));
   wtedy pobierz cache z komputera (`spacerownik-import download`), a zasilenie zaimportuje go bez sieci.
 

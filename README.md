@@ -27,13 +27,20 @@ kolumny, klucze i ograniczenia SRID), a importery są przeniesieniem na Pythona 
 - Import do bazy komendą `spacerownik-import`: działki i budynki z WFS EGiB, punkty adresowe z WFS EMUiA (pobierane
   stronami do cache na dysku, z równoległymi żądaniami i ponawianiem) oraz plan ogólny z pliku GML; zapis przez
   `COPY` z odbudową indeksów GiST i raportem odrzuconych obiektów i naprawionych geometrii.
+- Modele 3D budynków LoD1 GUGiK (CityGML 2.0): pobranie paczki powiatu (`citygml-download`), import obrysów
+  i wysokości brył (`citygml`, paczka ZIP czytana bez rozpakowania) oraz wysokość każdego budynku EGiB –
+  z dopasowanej bryły albo szacowana z mediany budynków tego samego rodzaju, ze źródłem wysokości.
 - Inicjalne zasilenie pustej bazy przez samą aplikację: przy starcie (`SPACEROWNIK_INITIAL_IMPORT=true`) albo
-  na żądanie (`POST /api/import/initial`), w tle, z postępem pod `GET /api/import/status`.
+  na żądanie (`POST /api/import/initial`), w tle, z postępem pod `GET /api/import/status`; także bryły LoD1
+  (paczka pobierana, gdy jej brak) i wysokości budynków.
 - Mapa 2D w przeglądarce (MapLibre GL JS, bez kroku budowania) pod <http://localhost:8000/>: podkład OpenStreetMap,
   kafelki wektorowe z PostGIS (`ST_AsMVT`) dla działek, budynków, stref planu ogólnego (kolory według symbolu,
   legenda) i regulacji, przełączniki warstw.
+- Widok 3D budynków (`fill-extrusion` MapLibre): bryły o wysokości z LoD1 albo szacowanej, kolor według źródła
+  wysokości z legendą, przełącznik 2D/3D zapamiętywany w przeglądarce, obracanie i kompas, wybrany budynek
+  podświetlony w 3D.
 - Panel działki po kliknięciu: dane EGiB, budynki, części działki w strefach planu z parametrami zabudowy
-  i profilami funkcjonalnymi, regulacje; panele budynku (z adresami), strefy i regulacji z powrotem do działki.
+  i profilami funkcjonalnymi, regulacje; panele budynku (z adresami i wysokością ze źródłem), strefy i regulacji z powrotem do działki.
 - Wyszukiwarka z zakładkami Adres, Działka, Budynek i POG: wyszukiwanie szybkie (bez względu na wielkość liter
   i polskie znaki, `pg_trgm` + `unaccent`) oraz szczegółowe z polami zakładki, listami wartości z bazy
   i zakresami od–do parametrów stref.
@@ -42,8 +49,8 @@ kolumny, klucze i ograniczenia SRID), a importery są przeniesieniem na Pythona 
 - Testy jednostkowe, testy na bazie PostGIS i testy e2e aplikacji, importu i mapy w Docker Compose uruchamiane
   w GitHub Actions.
 
-**W przygotowaniu:** widok 3D budynków (LoD1 z wysokościami GUGiK, później LoD2 przez three.js), bryła dopuszczalnej
-zabudowy według parametrów strefy, tryb spaceru i analizy (zacienienie, trasa piesza).
+**W przygotowaniu:** bryła dopuszczalnej zabudowy według parametrów strefy, tryb spaceru i analizy (zacienienie,
+trasa piesza); później budynki LoD2 z dachami (three.js).
 
 ## Szybki start
 
@@ -66,7 +73,12 @@ docker compose exec app spacerownik-import download powiat-2464
 docker compose exec app spacerownik-import download emuia-2464011
 docker compose exec app spacerownik-import load powiat-2464
 docker compose exec app spacerownik-import load emuia-2464011
+docker compose exec app spacerownik-import citygml-download
+docker compose exec app spacerownik-import citygml
 ```
+
+Dwie ostatnie komendy pobierają modele 3D budynków LoD1 GUGiK (ok. 14 MB do `data/citygml`) i liczą wysokości
+budynków do widoku 3D.
 
 Zamiast tych komend można ustawić w `.env` `SPACEROWNIK_INITIAL_IMPORT=true`: aplikacja przy starcie sama zasili
 pustą bazę (postęp: <http://localhost:8000/api/import/status>). Plan ogólny i pozostałe opcje:
@@ -77,7 +89,7 @@ pustą bazę (postęp: <http://localhost:8000/api/import/status>). Plan ogólny 
 | Dokument | Zawartość |
 |---|---|
 | [Instrukcja dla programisty](docs/developer.md) | Wymagania, konfiguracja, Docker, środowisko Pythona, testy, lint, dokumentacja |
-| [Import danych](docs/import.md) | Pobieranie WFS do cache, import do bazy i planu ogólnego, raport, kontrola wyników |
+| [Import danych](docs/import.md) | Pobieranie WFS do cache, import do bazy, planu ogólnego i modeli 3D LoD1, wysokości budynków, raport, kontrola wyników |
 | [Instrukcja użytkownika](docs/user-guide.md) | Mapa, warstwy, panel działki, wyszukiwarka szybka i szczegółowa, zasilenie bazy |
 | [Opis API](docs/api.md) | Endpointy HTTP (stan, import, mapa, wyszukiwanie, kafelki), kody odpowiedzi, OpenAPI |
 | [Architektura bazy danych](docs/database.md) | Tabele zgodne z GeoBench, klucze, indeksy, układ współrzędnych |
@@ -101,6 +113,10 @@ Panel działki z częściami w strefach planu i budynkami:
 Wyszukiwanie szczegółowe stref po profilu i zakresie parametrów:
 
 ![Wyszukiwanie szczegółowe w zakładce POG](docs/img/wyszukiwarka.png)
+
+Widok 3D budynków z kolorem według źródła wysokości:
+
+![Widok 3D budynków](docs/img/widok-3d.png)
 
 ## Licencja
 

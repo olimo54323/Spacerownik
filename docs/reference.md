@@ -69,11 +69,15 @@ Opis endpointów HTTP jest w [Opisie API](api.md).
 
 ::: spacerownik.importers.plan
 
+::: spacerownik.importers.citygml
+
 ## Importery: zapis do bazy i wiersz poleceń
 
 ::: spacerownik.db.tables
 
 ::: spacerownik.db.bulk
+
+::: spacerownik.db.heights
 
 ::: spacerownik.importers.load
 

@@ -2,7 +2,7 @@
 
 Spacerownik pokazuje w przeglądarce mapę Częstochowy z działkami i budynkami z ewidencji (EGiB), adresami
 (EMUiA) i strefami planu ogólnego. Po kliknięciu działki panel pokazuje jej dane, budynki i części działki
-w strefach planu z parametrami zabudowy.
+w strefach planu z parametrami zabudowy. W widoku 3D budynki są bryłami o wysokości z modeli 3D GUGiK.
 
 !!! warning "Plan ogólny to dane badawcze"
     Plan ogólny Częstochowy w bazie jest nieobowiązujący. Parametry stref i profile służą do analiz i nie są
@@ -28,9 +28,9 @@ Ekran składa się z:
 |---|---|
 | pasek górny | nazwa aplikacji i przycisk **Szukaj** |
 | baner (pod paskiem) | stan danych: pusta baza z przyciskiem **Zasil bazę**, postęp zasilenia albo ostrzeżenie o danych badawczych |
-| mapa | podkład OpenStreetMap, warstwy Spacerownika, przyciski powiększenia (lewy górny róg) i skala (prawy dolny róg) |
+| mapa | podkład OpenStreetMap, warstwy Spacerownika, przyciski powiększenia i kompas (lewy górny róg) oraz skala (prawy dolny róg) |
 | panel po prawej | dane wskazanego obiektu; na początku podpowiedź „Kliknij działkę lub budynek na mapie albo wyszukaj adres.” |
-| okienko **Warstwy** | przełączniki warstw i legenda stref |
+| okienko **Warstwy** | przełączniki warstw, przełącznik **Widok 3D budynków** i legendy |
 
 Na telefonie panel i okienko warstw układają się pod mapą.
 
@@ -54,11 +54,34 @@ wielorodzinną`.
 
 Wybrany obiekt (działka, budynek, strefa, regulacja) jest podświetlony na czerwono.
 
+### 2.1. Widok 3D budynków
+
+![Widok 3D budynków z legendą źródeł wysokości](img/widok-3d.png)
+
+Zaznaczenie **Widok 3D budynków** w okienku **Warstwy** pochyla mapę i zamienia płaskie obrysy budynków na bryły
+o wysokości budynku. Odznaczenie wraca do mapy 2D: prostuje pochylenie i obraca mapę północą do góry. Wybrany widok
+przeglądarka zapamiętuje do następnej wizyty.
+
+- **Obracanie i pochylanie:** przeciągnięcie prawym przyciskiem myszy (albo z wciśniętym `Ctrl`), na telefonie
+  dwoma palcami. Kliknięcie kompasu (lewy górny róg, pod przyciskami powiększenia) ustawia północ u góry.
+- **Kolor bryły** mówi, skąd jest wysokość (legenda pod przełącznikiem):
+
+| Kolor | Źródło wysokości |
+|---|---|
+| brązowy | model 3D LoD1 GUGiK – wysokość zmierzona |
+| pomarańczowy | szacowana: mediana wysokości budynków tego samego rodzaju (budynek bez bryły LoD1) |
+| szary | brak przeliczonej wysokości – bryła ma umownie 3 m |
+
+- **Wybrany budynek** jest czerwoną bryłą (płaskie podświetlenie chowałoby się pod budynkami). Działki, strefy
+  i regulacje są podświetlane na ziemi jak w 2D.
+- Budynki, jak w 2D, pojawiają się od poziomu 14. Odznaczenie warstwy **Budynki** ukrywa też bryły.
+- Bryły stoją na poziomie mapy, bez rzeźby terenu; wysokość to wysokość budynku nad terenem, nie n.p.m.
+
 ## 3. Wskazywanie obiektów na mapie
 
 Kliknięcie mapy:
 
-- **w budynek** (kursor zmienia się w rączkę) – panel budynku;
+- **w budynek** (kursor zmienia się w rączkę; w widoku 3D także w ścianę bryły) – panel budynku;
 - **poza budynkiem** – panel działki w tym punkcie;
 - przy ukrytej warstwie budynków kliknięcie zawsze otwiera działkę.
 
@@ -84,13 +107,15 @@ Panel działki zawiera:
 
     Brak wartości parametru oznacza „—”. Działka poza planem ma komunikat „Działka nie leży w żadnej strefie planu.”
 3. **Regulacje:** obszary regulacji przecinające działkę z polem części wspólnej.
-4. **Budynki:** budynki na działce z polem obrysu i liczbą kondygnacji nadziemnych.
+4. **Budynki:** budynki na działce z polem obrysu, liczbą kondygnacji nadziemnych i wysokością (dopisek
+   „(szacowana)” przy wysokości domyślnej).
 
 Oznaczenie strefy, oznaczenie regulacji i identyfikator budynku są odnośnikami – otwierają panel tego obiektu.
 
 ## 5. Panel budynku, strefy i regulacji
 
-**Budynek:** identyfikator EGiB, rodzaj (kod KŚT), kondygnacje nadziemne i podziemne, pole obrysu, data danych
+**Budynek:** identyfikator EGiB, rodzaj (kod KŚT), kondygnacje nadziemne i podziemne, **wysokość** i **źródło
+wysokości** („model 3D LoD1 (GUGiK)” albo „szacowana – mediana budynków tego rodzaju”), pole obrysu, data danych
 oraz adresy, których punkty leżą w obrysie budynku. Przycisk na dole panelu:
 
 - **Wróć do działki** – gdy budynek otwarto z listy budynków działki (wraca do tej działki);
@@ -154,7 +179,8 @@ Wyszukiwanie szczegółowe zwraca najwyżej 50 wyników; przy większej liczbie 
 ## 7. Pusta baza i inicjalne zasilenie
 
 Gdy baza nie ma danych, baner pokazuje „Baza danych jest pusta” z przyciskiem **Zasil bazę**. Przycisk uruchamia
-w tle import działek, budynków, adresów i planu ogólnego (z cache na dysku albo z usług WFS). Baner pokazuje
+w tle import działek, budynków, adresów, modeli 3D budynków (paczka LoD1 GUGiK) i planu ogólnego (z dysku albo
+pobranych z usług) oraz przeliczenie wysokości budynków. Baner pokazuje
 bieżący krok i postęp stron, a po zakończeniu liczbę zapisanych obiektów; mapa sama odświeża wtedy warstwy.
 Szczegóły i konfiguracja: [Import danych](import.md).
 
@@ -175,6 +201,9 @@ Endpointy używane przez mapę opisuje [Opis API](api.md).
 - Działki i budynki pochodzą z publicznej usługi WFS Ewidencji Gruntów i Budynków: to geometria i podstawowe
   atrybuty, bez danych właścicieli.
 - Adresy pochodzą z publicznej usługi WFS EMUiA (ewidencja miejscowości, ulic i adresów) gminy Częstochowa.
+- Wysokości budynków pochodzą z modeli 3D LoD1 GUGiK (2024). Modele nie mają identyfikatora EGiB, więc budynek
+  dostaje wysokość bryły, która najbardziej się z nim pokrywa; budynek bez takiej bryły ma wysokość szacowaną
+  (w Częstochowie ok. 13 tys. z 62 tys.).
 - Plan ogólny Częstochowy jest nieobowiązujący i służy wyłącznie jako dane badawcze.
 - Podkład mapy: © współtwórcy OpenStreetMap.
 

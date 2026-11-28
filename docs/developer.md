@@ -35,12 +35,15 @@ zmienne środowiskowe mają pierwszeństwo przed plikiem.
 | `SPACEROWNIK_PLAN_FILE` | brak | plik planu ogólnego dla zasilenia (w kontenerze w `data/`) |
 | `SPACEROWNIK_PLAN_DANE_BADAWCZE` | `true` | plan z zasilenia zapisywany jako dane badawcze |
 | `SPACEROWNIK_CACHE_DIR` | `data/cache` | katalog cache WFS zasilenia |
+| `SPACEROWNIK_CITYGML_DIR` | `data/citygml` | katalog paczki LoD1 (pobieranej przy zasileniu, gdy jej brak) albo arkuszy `.gml` |
 | `SPACEROWNIK_SOURCES` | `sources.toml` | plik konfiguracji źródeł zasilenia |
 | `SPACEROWNIK_WEB_DIR` | `web` | katalog interfejsu serwowanego pod `/`; brak katalogu – aplikacja działa bez interfejsu |
 
 Zasilenie opisuje [Import danych](import.md#7-inicjalne-zasilenie-z-aplikacji).
 
 - `.env` jest w `.gitignore` i w `.dockerignore` – nie trafia do repozytorium ani do obrazu.
+- Paczki LoD1 (`data/citygml/`, ok. 14 MB na powiat) też są w `.gitignore`; pobiera je
+  `spacerownik-import citygml-download` albo zasilenie.
 - Port 5434 zamiast 5432 lub 5433, bo te bywają zajęte przez lokalne instalacje PostgreSQL.
 
 ## 3. Uruchomienie w Dockerze
@@ -88,7 +91,9 @@ pierwszeństwo). Nie ma kroku budowania ani npm: `app.js` to zwykły moduł ES.
 ### Schemat bazy
 
 Skrypt `sql/schema.sql` jest montowany do `docker-entrypoint-initdb.d` i wykonuje się **tylko przy pierwszym starcie
-z pustym wolumenem**. Po zmianie schematu trzeba usunąć wolumen (dane zostaną skasowane):
+z pustym wolumenem**. Nową tabelę z końca skryptu można dodać do istniejącej bazy bez utraty danych (przykład
+dla tabel LoD1 i wysokości: [Baza danych](database.md#spacerownikbudynek_wysokosc-wysokosci-budynkow-egib)).
+Po innej zmianie schematu trzeba usunąć wolumen (dane zostaną skasowane):
 
 ```bash
 docker compose down -v
@@ -157,19 +162,22 @@ pytest -m e2e -v
   (`tests/test_load_db.py`) otwierają transakcję przed importem: `conn.transaction()` w zapisie tworzy wtedy punkt
   zapisu zamiast własnej, zatwierdzanej transakcji, a wycofanie obejmuje też `TRUNCATE` i indeksy.
 - Test e2e importu (`tests/e2e/test_import.py`) uruchamia `spacerownik-import` w kontenerze na próbkach z
-  `data/e2e/` i **zastępuje zawartość tabel działek, budynków i adresów** – dlatego działa tylko przy
+  `data/e2e/` i **zastępuje zawartość tabel działek, budynków, adresów i brył LoD1** – dlatego działa tylko przy
   `SPACEROWNIK_E2E_IMPORT=1` (w CI). Po uruchomieniu lokalnym przywróć dane z cache:
-  `spacerownik-import load powiat-2464` i `spacerownik-import load emuia-2464011`.
+  `spacerownik-import load powiat-2464`, `spacerownik-import load emuia-2464011` i `spacerownik-import citygml`.
 - Test e2e zasilenia (`tests/e2e/test_initial_import.py`) kładzie próbki do `data/e2e/initial/` pod nazwami
   prawdziwych źródeł i zasila bazę przez `POST /api/import/initial`. Aplikacja musi mieć w `.env`
-  `SPACEROWNIK_CACHE_DIR=data/e2e/initial/cache` i `SPACEROWNIK_PLAN_FILE=data/e2e/initial/plan_ogolny.gml`,
+  `SPACEROWNIK_CACHE_DIR=data/e2e/initial/cache`, `SPACEROWNIK_PLAN_FILE=data/e2e/initial/plan_ogolny.gml`
+  i `SPACEROWNIK_CITYGML_DIR=data/e2e/initial/citygml` (arkusz LoD1 próbki zamiast pobierania paczki GUGiK),
   a baza musi być pusta – w praktyce uruchamiany tylko w CI.
 - Test e2e mapy (`tests/e2e/test_map.py`) sprawdza interfejs (strona, pliki z typami treści, MapLibre) na każdej
   bazie, a wyszukiwanie, panel działki, strefę, regulację i kafelki tylko na bazie z próbek: bez działki
   `246401_1.9999.1` i strefy `1POG-1SU` z próbek (pusta baza albo prawdziwe dane) te testy są pomijane. W CI działają
-  po zasileniu próbkami.
+  po zasileniu próbkami; sprawdzają też przełącznik i warstwę widoku 3D oraz wysokości z brył próbki
+  (`tests/data/citygml_lod1.gml`) w panelu, stanie danych i kafelku budynków.
 - Testy interfejsu bez przeglądarki (`tests/test_web.py`) sprawdzają, że `index.html` wskazuje istniejące pliki,
-  a `app.js` używa tylko endpointów obecnych w OpenAPI.
+  `app.js` używa tylko endpointów obecnych w OpenAPI, czyta tylko atrybuty obecne w kafelku budynków, a wysokość
+  zastępcza brył jest równa `DEFAULT_HEIGHT_M`. Samego renderowania WebGL (widok 3D) nie testujemy automatycznie.
 - `tests/conftest.py` ustawia `SPACEROWNIK_INITIAL_IMPORT=false`: testy uruchamiające `lifespan` nie zasilą bazy,
   nawet gdy `.env` włącza zasilenie przy starcie.
 - Testy wiersza poleceń (`tests/test_cli.py`) nie łączą się z bazą ani siecią: usługa WFS jest atrapą

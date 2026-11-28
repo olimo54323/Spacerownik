@@ -16,7 +16,8 @@ wykonywany przy pierwszym starcie kontenera bazy z pustym wolumenem.
 | Plan ogólny gminy | `akt_planowania`, `strefa_planistyczna`, `regulacja` | `public` | plik GML, schemat APP 2.0 |
 | Adresy (EMUiA) | `adres_punkt`, `miejscowosc` | `spacerownik` | usługa WFS EMUiA gminy 2464011 |
 | Profile stref planu | `strefa_profil` | `spacerownik` | plik GML planu (`profilPodstawowy`, `profilDodatkowy`) |
-| Własne tabele Spacerownika | (wysokości budynków, dane OSM – w przygotowaniu) | `spacerownik` | CityGML GUGiK, OSM |
+| Budynki 3D i wysokości | `budynek_lod1`, `budynek_wysokosc` | `spacerownik` | CityGML LoD1 GUGiK, przeliczenie z `budynek` |
+| Własne tabele Spacerownika | (dane OSM – w przygotowaniu) | `spacerownik` | OSM |
 
 Tabele zgodne z GeoBench są zawsze w `public` (skrypt ustawia `SET search_path TO public`), a własne tabele
 Spacerownika w osobnym schemacie `spacerownik`, więc baza pozostaje czytelna dla narzędzi GeoBench.
@@ -73,11 +74,23 @@ erDiagram
         string kod PK
         string nazwa
     }
+    budynek_lod1 {
+        string id_lod1 PK
+        decimal wysokosc_m
+        geometry geom
+    }
+    budynek_wysokosc {
+        string id_budynku PK
+        decimal wysokosc_m
+        string zrodlo
+        string id_lod1
+    }
 ```
 
 `adres_punkt` łączy się z `miejscowosc` przez `id_miejscowosci` (kod TERYT SIMC) bez klucza obcego, żeby warstwy
 dało się importować w dowolnej kolejności, a z `budynek` przestrzennie (punkt wewnątrz obrysu). `strefa_profil`
-wskazuje strefę przez akt i jej `lokalny_id`.
+wskazuje strefę przez akt i jej `lokalny_id`. `budynek_wysokosc` wskazuje budynek EGiB przez `id_budynku`, a bryłę
+LoD1 przez `id_lod1`; obie bez kluczy obcych, bo importy zastępują swoje tabele w całości (`TRUNCATE`).
 
 ## 2. Geometria
 
@@ -213,6 +226,43 @@ z odnośnikiem do ontologii KPT). GeoBench ich nie zapisuje, dlatego tabela jest
 
 Klucz główny: (`akt_planowania_oid`, `strefa_lokalny_id`, `rodzaj`, `kod`).
 
+### `spacerownik.budynek_lod1` – budynki z modeli 3D LoD1 (CityGML GUGiK)
+
+Obiekty BDOT10k z paczki LoD1 powiatu: obrys z rzutu bryły (z dziedzińcami) i wysokość nad terenem. Nie mają
+identyfikatora EGiB; z tabelą `budynek` łączy je dopasowanie obrysów ([Źródła danych](data-sources.md#6-modele-3d-budynkow-gugik)).
+
+| Kolumna | Typ | Uwagi |
+|---|---|---|
+| `id_lod1` | `varchar(100)` not null | `gml:id` budynku, klucz główny |
+| `building_id` | `varchar(36)` | atrybut `buildingId` |
+| `przestrzen_nazw` | `varchar(100)` | atrybut `przestNazw` |
+| `wersja_id` | `timestamp` | atrybut `wersjaId` |
+| `zrodlo_dach` | `varchar(20)` | atrybut `zrodloDach` |
+| `rok` | `smallint` | atrybut `aktZrodla` |
+| `wysokosc_m` | `numeric(6,2)` not null | `measuredHeight` albo różnica Z bryły; CHECK `> 0` |
+| `geom` | `geometry(MultiPolygon,2180)` | obrys (suma rzutów niepionowych powierzchni bryły) |
+
+### `spacerownik.budynek_wysokosc` – wysokości budynków EGiB
+
+Jeden wiersz na budynek z `budynek`: wysokość do widoku 3D i jej źródło. Tabela jest przeliczana od nowa
+(`spacerownik.db.heights`) po imporcie budynków WFS, po imporcie LoD1, komendą `spacerownik-import heights`
+i w inicjalnym zasileniu.
+
+| Kolumna | Typ | Uwagi |
+|---|---|---|
+| `id_budynku` | `varchar(200)` not null | identyfikator EGiB, klucz główny |
+| `wysokosc_m` | `numeric(6,2)` not null | CHECK `> 0` |
+| `zrodlo` | `varchar(20)` not null | `lod1` (dopasowana bryła) albo `domyslna` (mediana rodzaju); CHECK |
+| `id_lod1` | `varchar(100)` | dopasowana bryła; pusta dla wysokości domyślnej |
+| `pokrycie` | `numeric(5,4)` | udział części wspólnej w polu budynku (0–1); pusty dla wysokości domyślnej |
+
+W bazie utworzonej przed dodaniem tych tabel trzeba je założyć ręcznie (skrypt schematu działa tylko przy pustym
+wolumenie); obie są na końcu `sql/schema.sql`:
+
+```powershell
+Get-Content sql/schema.sql -Tail 29 | docker compose exec -T db psql -U postgres -d spacerownik
+```
+
 ## 4. Klucze i indeksy
 
 | Indeks | Tabela | Kolumny |
@@ -223,13 +273,14 @@ Klucz główny: (`akt_planowania_oid`, `strefa_lokalny_id`, `rodzaj`, `kod`).
 | `ix_strefa_planistyczna_akt_planowania_oid_oznaczenie` (unikalny) | `strefa_planistyczna` | `akt_planowania_oid`, `oznaczenie` |
 | `ix_regulacja_akt_planowania_oid_oznaczenie` (unikalny) | `regulacja` | `akt_planowania_oid`, `oznaczenie` |
 | `ix_adres_punkt_id_ulicy_numer_porzadkowy` | `spacerownik.adres_punkt` | `id_ulicy`, `numer_porzadkowy` |
-| `ix_<tabela>_geom` (GiST, tworzy import) | `dzialka`, `budynek`, `strefa_planistyczna`, `regulacja`, `adres_punkt`, `miejscowosc` | `geom` |
+| `ix_<tabela>_geom` (GiST, tworzy import) | `dzialka`, `budynek`, `strefa_planistyczna`, `regulacja`, `adres_punkt`, `miejscowosc`, `budynek_lod1` | `geom` |
 | `ix_adres_punkt_adres_trgm` (GIN, `pg_trgm`) | `spacerownik.adres_punkt` | `f_unaccent(lower(ulica ' ' numer))` – wyszukiwanie adresu |
 | `ix_dzialka_id_dzialki_prefix` (`varchar_pattern_ops`) | `dzialka` | `id_dzialki` – wyszukiwanie po początku identyfikatora |
 | `ix_budynek_id_budynku_prefix` (`varchar_pattern_ops`) | `budynek` | `id_budynku` |
 | `ix_dzialka_jednostka_obreb_numer` | `dzialka` | `numer_jednostki`, `numer_obrebu`, `numer_dzialki` |
 | `pk_strefa_profil` (klucz główny) | `spacerownik.strefa_profil` | `akt_planowania_oid`, `strefa_lokalny_id`, `rodzaj`, `kod` |
 | `ix_strefa_profil_kod` | `spacerownik.strefa_profil` | `rodzaj`, `kod` – wyszukiwanie stref po profilu |
+| `pk_budynek_lod1`, `pk_budynek_wysokosc` (klucze główne) | `spacerownik.budynek_lod1`, `spacerownik.budynek_wysokosc` | `id_lod1`; `id_budynku` – złączenie wysokości z budynkiem w kafelkach i panelu |
 
 Wyszukiwanie bez względu na wielkość liter i polskie znaki używa rozszerzeń `pg_trgm` i `unaccent`. `unaccent` jest
 `STABLE`, więc nie nadaje się do indeksu; funkcja `spacerownik.f_unaccent(text)` ze słownikiem wskazanym wprost jest
@@ -282,6 +333,21 @@ LEFT JOIN public.budynek b ON ST_Contains(b.geom, a.geom)
 WHERE a.nazwa_ulicy ILIKE '%Maryi Panny%' AND a.numer_porzadkowy = '1';
 ```
 
+Liczba budynków według źródła wysokości i wysokości domyślne według rodzaju:
+
+```sql
+SELECT zrodlo, count(*), round(avg(wysokosc_m), 2) AS srednia_m
+FROM spacerownik.budynek_wysokosc
+GROUP BY zrodlo;
+
+SELECT b.rodzaj, count(*) AS budynki, min(w.wysokosc_m) AS wysokosc_m
+FROM spacerownik.budynek_wysokosc w
+JOIN public.budynek b USING (id_budynku)
+WHERE w.zrodlo = 'domyslna'
+GROUP BY b.rodzaj
+ORDER BY budynki DESC;
+```
+
 ## 6. Zapis importu
 
 Importer (`spacerownik.db.bulk`) zapisuje wiersze przez `COPY`, strumieniowo z mapperów, z geometrią jako EWKB
@@ -295,6 +361,11 @@ z SRID 2180. Cykl warstwy WFS, w jednej transakcji (jak w GeoBench):
 Błąd w trakcie wycofuje całość, więc tabela ma albo poprzednie, albo nowe dane. Plan ogólny usuwa ten sam akt
 (strefy, regulacje i profile stref znikają kaskadą), wstawia nowy i dopisuje jego strefy i regulacje z odbudową
 indeksów oraz profile stref; inne akty zostają. Komendy importu: [Import danych](import.md).
+
+Import LoD1 zastępuje `spacerownik.budynek_lod1` tym samym cyklem co warstwa WFS. Wysokości
+(`spacerownik.budynek_wysokosc`) są przeliczane w osobnej transakcji: `TRUNCATE`, wstawienie dopasowań do brył,
+wstawienie wysokości domyślnych dla pozostałych budynków i `ANALYZE`. Przeliczenie działa po każdym imporcie
+budynków WFS i LoD1, więc wysokości nie rozjeżdżają się z obrysami.
 
 Bazę bez wierszy w `dzialka`, `budynek`, `spacerownik.adres_punkt` i `akt_planowania` uznaje się za pustą: tylko
 taką może zasilić sama aplikacja ([inicjalne zasilenie](import.md#7-inicjalne-zasilenie-z-aplikacji)).

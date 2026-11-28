@@ -27,21 +27,25 @@ jest powtarzalny i nie obciąża cudzych serwerów.
 
 Uruchamiane po udanym `lint-test`:
 
-1. Plik `.env` z hasłem testowym oraz katalogiem cache i planu zasilenia (`SPACEROWNIK_CACHE_DIR`,
-   `SPACEROWNIK_PLAN_FILE` w `data/e2e/initial/`).
+1. Plik `.env` z hasłem testowym oraz katalogami cache, planu i LoD1 zasilenia (`SPACEROWNIK_CACHE_DIR`,
+   `SPACEROWNIK_PLAN_FILE`, `SPACEROWNIK_CITYGML_DIR` w `data/e2e/initial/`); dzięki arkuszowi próbki w katalogu
+   LoD1 zasilenie nie pobiera paczki GUGiK z adresu w `sources.toml`.
 2. `mkdir -p data` – katalog podmontowany w kontenerze aplikacji; utworzony przez Dockera należałby do roota
    i test nie mógłby zapisać w nim próbek.
 3. `docker compose up -d --build --wait` – obraz aplikacji z `Dockerfile` i baza, z oczekiwaniem na healthcheck.
 4. „Test e2e zasilenia”: `pytest tests/e2e/test_initial_import.py -v` z `SPACEROWNIK_E2E_INITIAL=1` – próbki
-   w cache pod nazwami prawdziwych źródeł, `POST /api/import/initial` na pustej bazie, oczekiwanie na stan `done`,
-   drugi start odrzucony (409), wynik sprawdzany w bazie. Krok jest przed pozostałymi testami e2e, bo zasilenie
+   w cache pod nazwami prawdziwych źródeł i arkusz LoD1, `POST /api/import/initial` na pustej bazie, oczekiwanie na
+   stan `done` z krokami warstw, LoD1, wysokości i planu, drugi start odrzucony (409), wynik (także wysokości według
+   źródła) sprawdzany w bazie. Krok jest przed pozostałymi testami e2e, bo zasilenie
    wymaga pustej bazy, a test importu podmienia tabele.
 5. `pytest -m e2e -v` z `SPACEROWNIK_E2E_URL=http://localhost:8000` i `SPACEROWNIK_E2E_IMPORT=1`:
     - aplikacja: `/api/health` (z oczekiwaniem na start), `/openapi.json` i `/docs`;
     - import: `spacerownik-import` w kontenerze (`docker compose exec`) – konfiguracja źródeł w obrazie, import
-      próbek WFS z podmontowanego cache, import planu, kod wyjścia 1 przy braku cache; wynik sprawdzany w bazie;
-    - mapa (`tests/e2e/test_map.py`): strona `/`, pliki interfejsu i MapLibre z typami treści, wyszukiwanie szybkie
-      i szczegółowe, słowniki, panel działki, strefa i regulacja z profilami oraz kafelki – na próbkach w bazie
+      próbek WFS z podmontowanego cache, import planu, import arkusza LoD1 z przeliczeniem wysokości (`citygml`,
+      `heights`), kod wyjścia 1 przy braku cache i przy złej ścieżce CityGML; wynik sprawdzany w bazie;
+    - mapa (`tests/e2e/test_map.py`): strona `/`, pliki interfejsu i MapLibre z typami treści, przełącznik i warstwa
+      widoku 3D, wyszukiwanie szybkie i szczegółowe, słowniki, panel działki, strefa i regulacja z profilami,
+      wysokości budynków w panelu i stanie danych oraz kafelki z atrybutami wysokości – na próbkach w bazie
       (po zasileniu i imporcie), bez zmian w konfiguracji joba.
 6. Przy błędzie logi kontenerów, na końcu zawsze `docker compose down -v`.
 

@@ -9,7 +9,7 @@ Pobieranie i import opisuje [Import danych](import.md).
 | WFS EGiB powiatu 2464 | WFS 2.0.0, GML 3.2 | `urn:ogc:def:crs:EPSG::2180` | (północ, wschód) | `dzialka`, `budynek` |
 | WFS EMUiA gminy 2464011 | WFS 2.0.0, GML 3.2 | `urn:ogc:def:crs:EPSG::2180` (żądany; domyślnie 2177) | (północ, wschód) | `spacerownik.adres_punkt`, `spacerownik.miejscowosc` |
 | Plan ogólny gminy | GML 3.2, schemat APP 2.0 | `http://www.opengis.net/def/crs/EPSG/0/2177` (PL-2000 strefa 6) | (północ, wschód) | `akt_planowania`, `strefa_planistyczna`, `regulacja` |
-| Modele 3D budynków GUGiK (LoD1 2024, LoD2 2017) | CityGML 2.0 (GML 3.1) | `urn:ogc:def:crs,crs:EPSG::2180,crs:EPSG::9651` (układ złożony: PL-1992 + wysokości PL-EVRF2007-NH) | **(wschód, północ, Z) mimo zapisu URN** | w przygotowaniu (schemat `spacerownik`) |
+| Modele 3D budynków GUGiK (LoD1 2024, LoD2 2017) | CityGML 2.0 (GML 3.1) | `urn:ogc:def:crs,crs:EPSG::2180,crs:EPSG::9651` (układ złożony: PL-1992 + wysokości PL-EVRF2007-NH) | **(wschód, północ, Z) mimo zapisu URN** | `spacerownik.budynek_lod1` (LoD1), `spacerownik.budynek_wysokosc` (wysokości budynków EGiB) |
 
 ## 1. Kolejność osi deklarowana dla każdego źródła
 
@@ -104,9 +104,42 @@ Ewidencja miejscowości, ulic i adresów; w Spacerowniku podstawa wyszukiwania b
   LoD2 2017: ok. 43,8 tys. budynków z połaciami dachów.
 - Współrzędne Z są wysokościami bezwzględnymi (m n.p.m.); na mapie używamy wysokości względnej
   (`measuredHeight` albo różnicy Z dachu i podstawy).
-- Budynki GUGiK (BDOT10k) nie mają identyfikatora EGiB, więc łączy się je z tabelą `budynek` przestrzennie
-  (największe pole wspólne obrysów).
 - Dane udostępniane bezpłatnie do dowolnego wykorzystania.
+
+Spacerownik importuje LoD1 (LoD2 jest opcją na później). Paczkę 2464.zip (ok. 14 MB, 44 arkusze 1:10 000) pobiera
+`spacerownik-import citygml-download` do `data/citygml/`; katalog nie trafia do repozytorium.
+
+**Struktura pliku.** Budynki leżą w elementach `cityObjectMember` (CityGML 2.0), atrybuty GUGiK są atrybutami
+ogólnymi `gen:stringAttribute name="…"` z wartością w `gen:value`, a bryła to `bldg:lod1Solid` → `gml:Solid` →
+`exterior` → `CompositeSurface` ze ścian i poziomych powierzchni dachu i podstawy. Wszystkie budynki LoD1 mają
+`roofType` 1000 (dach płaski); część ma dziedzińce (otwory w podstawie).
+
+**Obrys i wysokość.** Obrys bryły to suma rzutów jej niepionowych powierzchni (ściany dają rzut o zerowym polu
+i są pomijane), więc zachowuje dziedzińce. Wysokość to `measuredHeight`, a bez niego różnica największej
+i najmniejszej współrzędnej Z bryły. Budynek bez identyfikatora `gml:id`, bez wysokości albo z wysokością ≤ 0 jest
+odrzucany z wpisem w raporcie.
+
+**Dopasowanie do budynków EGiB.** Budynki LoD1 (BDOT10k) nie mają identyfikatora EGiB, więc łączy je przecięcie
+obrysów. Budynek EGiB dostaje wysokość bryły o największym polu wspólnym, jeśli część wspólna to co najmniej połowa
+pola budynku albo połowa pola bryły; drugi warunek obejmuje bryłę złożoną z kilku budynków EGiB (np. z przybudówką).
+Budynek bez dopasowania dostaje wysokość domyślną: medianę wysokości dopasowanych budynków tego samego rodzaju
+(kod KŚT), a bez nich – medianę wszystkich dopasowanych; bez żadnej bryły w bazie – 3 m. Wynik trafia do
+`spacerownik.budynek_wysokosc` z kolumną `zrodlo` (`lod1` albo `domyslna`), którą pokazuje panel budynku i kolor
+bryły w widoku 3D.
+
+**Wyniki dla Częstochowy (2026-11-28).**
+
+| Wielkość | Wartość |
+|---|---|
+| bryły LoD1 zapisane | 48 301 (import 41,5 s) |
+| budynki EGiB z wysokością z LoD1 | 49 060 |
+| budynki EGiB z wysokością domyślną | 13 180 (przeliczenie 6,8 s) |
+| dopasowania z pokryciem ≥ 0,9 | 96% (poniżej 0,5 tylko 35) |
+| największa wysokość LoD1 | 59,1 m |
+
+Wysokości domyślne według rodzaju: `i` 3,73 m, `t` 3,13 m, `m` 6,85 m (1 159 budynków), `g` 4,46 m, `p` 5,45 m,
+`h` 4,93 m, `s` 5,00 m, `b` 7,65 m, `k` 8,73 m, `z` 8,10 m. Budynków mieszkalnych z wysokością szacowaną jest
+ponad tysiąc, dlatego interfejs zawsze pokazuje źródło wysokości.
 
 ## 7. Dane testowe
 
@@ -121,6 +154,7 @@ zależały od licencji ani dostępności publicznych usług.
 | `plan_ogolny.gml` | plik planu ogólnego APP 2.0 (z BOM) | akt, strefy z parametrami (`uom`), regulacja OUZ |
 | `wfs_punkty_adresowe.gml` | odpowiedź WFS EMUiA, typ `gmgml:punkty_adresowe` | 4 punkty: wewnątrz budynku 1, `MultiPoint`, bez numeru (odrzucany), duplikat identyfikatora małymi literami |
 | `wfs_miejscowosci.gml` | odpowiedź WFS EMUiA, typ `gmgml:miejscowosci` | miejscowość |
+| `citygml_lod1.gml` | arkusz LoD1 GUGiK (CityGML 2.0) | 4 bryły: A o obrysie budynku 1 (6,5 m), B zachodząca na część budynku 2 (3,2 m), C bez budynku EGiB (9,75 m), D z dziedzińcem i bez `measuredHeight` (12,4 m z Z) |
 
 Test `tests/test_sample_sources.py` przeprowadza próbki przez cały łańcuch (odczyt, parser, przeliczenie,
 normalizacja) i sprawdza, że geometrie trafiają w zasięg Częstochowy oraz że zapisują się w PostGIS.
@@ -153,6 +187,11 @@ sort_by = "ID_DZIALKI"              # wymagane: stała kolejność stronicowania
 
 [plan]
 axis_order = "north_east"           # ścieżkę pliku planu podaje się przy imporcie
+
+[citygml]
+axis_order = "east_north"           # CityGML GUGiK: wschód, północ, Z
+# Paczka powiatu; plik trafia do data/citygml/<nazwa z adresu>. Bez adresu import przyjmuje tylko podaną ścieżkę
+url = "https://opendata.geoportal.gov.pl/InneDane/Budynki3D/LOD1/2024/24/2464.zip"
 ```
 
 Opcjonalne pole `extra_query` dopisuje parametry do każdego żądania (np. `BBOX=...` dla wycinka obszaru).
