@@ -1,0 +1,974 @@
+// Interfejs mapy 2D Spacerownika: warstwy wektorowe z /api/tiles, wyszukiwarka i panel działki lub budynku.
+// Zwykły moduł ES bez budowania; MapLibre 6 (tylko ES) leży w vendor/ i sam ładuje swój worker obok siebie.
+import * as maplibregl from "./vendor/maplibre-gl/maplibre-gl.mjs";
+
+const API = {
+  search: "/api/search",
+  parcelAt: "/api/parcels/at",
+  parcel: "/api/parcel",
+  building: "/api/building",
+  zone: "/api/zone",
+  regulation: "/api/regulation",
+  dictionary: "/api/dictionary",
+  dataStatus: "/api/data/status",
+  importInitial: "/api/import/initial",
+  importStatus: "/api/import/status",
+  tiles: "/api/tiles",
+};
+
+const CENTER = [19.12, 50.81]; // Częstochowa
+const START_ZOOM = 13;
+// Kafelki API powyżej poziomu 16 są nadpróbkowywane z 16: precyzja ok. 10 cm wystarcza, a kafelków jest mniej
+const TILE_MAX_ZOOM = 16;
+const SEARCH_DELAY_MS = 250;
+const IMPORT_POLL_MS = 2000;
+
+// Poziom minimalny warstwy jak w spacerownik.queries.tiles – poniżej API zwraca pusty kafelek
+const TILE_LAYERS = { strefy: 10, regulacje: 12, dzialki: 14, budynki: 14 };
+
+// Symbole stref planu ogólnego (rozporządzenie w sprawie planu ogólnego gminy)
+const ZONES = {
+  SW: ["Strefa wielofunkcyjna z zabudową mieszkaniową wielorodzinną", "#c2523c"],
+  SJ: ["Strefa wielofunkcyjna z zabudową mieszkaniową jednorodzinną", "#f2b134"],
+  SZ: ["Strefa wielofunkcyjna z zabudową zagrodową", "#c9a26b"],
+  SU: ["Strefa usługowa", "#d6457a"],
+  SH: ["Strefa handlu wielkopowierzchniowego", "#8e3b8e"],
+  SP: ["Strefa gospodarcza", "#7d6fb0"],
+  SR: ["Strefa produkcji rolniczej", "#b4c96a"],
+  SI: ["Strefa infrastrukturalna", "#8a8a8a"],
+  SN: ["Strefa zieleni i rekreacji", "#4caf50"],
+  SC: ["Strefa cmentarzy", "#2f6b3a"],
+  SG: ["Strefa górnictwa", "#6b4f3a"],
+  SO: ["Strefa otwarta", "#a8d5a2"],
+  SK: ["Strefa komunikacyjna", "#bdbdbd"],
+};
+const ZONE_DEFAULT_COLOR = "#cccccc";
+
+const RESEARCH_DATA_WARNING =
+  "Plan ogólny w bazie jest nieobowiązujący (dane badawcze) – nie jest stanem prawnym.";
+
+// Warstwy stylu należące do przełączników w panelu „Warstwy”
+const LAYER_GROUPS = {
+  strefy: ["strefy-fill", "strefy-line"],
+  regulacje: ["regulacje-line"],
+  dzialki: ["dzialki-line"],
+  budynki: ["budynki-fill", "budynki-line"],
+};
+
+const $ = (id) => document.getElementById(id);
+
+// --- pomocnicze ---
+
+/** Element DOM z atrybutami i dziećmi; tekst zawsze przez textContent, więc dane z API nie są interpretowane jako HTML. */
+function el(tag, attrs = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [name, value] of Object.entries(attrs)) {
+    if (value === undefined || value === null || value === false) continue;
+    if (name === "class") node.className = value;
+    else if (name === "style") node.style.cssText = value;
+    else if (name.startsWith("on")) node.addEventListener(name.slice(2), value);
+    else node.setAttribute(name, value === true ? "" : value);
+  }
+  node.append(...nodes(children));
+  return node;
+}
+
+/** Spłaszcza dowolnie zagnieżdżone listy, pomija puste wartości (null, undefined, false), tekst zamienia na węzły. */
+function nodes(content) {
+  return [content]
+    .flat(Infinity)
+    .filter((child) => child !== undefined && child !== null && child !== false)
+    .map((child) => (child instanceof Node ? child : document.createTextNode(String(child))));
+}
+
+class ApiError extends Error {
+  constructor(status, detail) {
+    super(detail);
+    this.status = status;
+  }
+}
+
+async function api(path, params = {}, options = {}) {
+  const url = new URL(path, window.location.origin);
+  for (const [name, value] of Object.entries(params)) url.searchParams.set(name, value);
+  const response = await fetch(url, options);
+  if (!response.ok) {
+    let detail = `Błąd ${response.status}`;
+    try {
+      const body = await response.json();
+      if (typeof body.detail === "string") detail = body.detail;
+    } catch {
+      // treść bez JSON – zostaje sam kod
+    }
+    throw new ApiError(response.status, detail);
+  }
+  return response.json();
+}
+
+const number = (value, digits = 0) =>
+  value === null || value === undefined
+    ? "—"
+    : value.toLocaleString("pl-PL", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+const area = (value) => (value === null || value === undefined ? "—" : `${number(value, value < 100 ? 1 : 0)} m²`);
+const percent = (value) => `${number(value * 100, 1)}%`;
+const date = (value) => (value ? new Date(value).toLocaleDateString("pl-PL") : "—");
+// Nazwy z list kodowych planu (np. ObszarUzupelnieniaZabudowy) rozdzielone na słowa
+const words = (value) => (value ? value.replace(/([a-ząćęłńóśźż])([A-ZĄĆĘŁŃÓŚŹŻ])/g, "$1 $2") : "—");
+const zoneName = (symbol, fallback) => (ZONES[symbol] ? ZONES[symbol][0] : words(fallback));
+const zoneColor = (symbol) => (ZONES[symbol] ? ZONES[symbol][1] : ZONE_DEFAULT_COLOR);
+
+function rows(entries) {
+  return el(
+    "table",
+    {},
+    el("tbody", {}, entries.filter(([, value]) => value !== undefined).map(([label, value]) =>
+      el("tr", {}, el("th", {}, label), el("td", {}, value ?? "—")),
+    )),
+  );
+}
+
+// --- mapa ---
+
+function tileSource(layer) {
+  // Pełny adres: MapLibre nie rozwija względnych szablonów kafelków; nawiasy {z}/{x}/{y} muszą zostać dosłownie
+  return {
+    type: "vector",
+    tiles: [`${window.location.origin}${API.tiles}/${layer}/{z}/{x}/{y}.pbf`],
+    minzoom: TILE_LAYERS[layer],
+    maxzoom: TILE_MAX_ZOOM,
+  };
+}
+
+function zoneColorExpression() {
+  const expression = ["match", ["get", "symbol"]];
+  for (const [symbol, [, color]] of Object.entries(ZONES)) expression.push(symbol, color);
+  expression.push(ZONE_DEFAULT_COLOR);
+  return expression;
+}
+
+function createMap() {
+  return new maplibregl.Map({
+    container: "map",
+    center: CENTER,
+    zoom: START_ZOOM,
+    maxZoom: 20,
+    style: {
+      version: 8,
+      sources: {
+        osm: {
+          type: "raster",
+          tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
+          tileSize: 256,
+          maxzoom: 19,
+          attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
+        },
+        strefy: tileSource("strefy"),
+        regulacje: tileSource("regulacje"),
+        dzialki: tileSource("dzialki"),
+        budynki: tileSource("budynki"),
+        wybor: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
+      },
+      layers: [
+        { id: "osm", type: "raster", source: "osm", paint: { "raster-saturation": -0.6 } },
+        {
+          id: "strefy-fill",
+          type: "fill",
+          source: "strefy",
+          "source-layer": "strefy",
+          paint: { "fill-color": zoneColorExpression(), "fill-opacity": 0.35 },
+        },
+        {
+          id: "strefy-line",
+          type: "line",
+          source: "strefy",
+          "source-layer": "strefy",
+          paint: { "line-color": zoneColorExpression(), "line-width": 1.2 },
+        },
+        {
+          id: "regulacje-line",
+          type: "line",
+          source: "regulacje",
+          "source-layer": "regulacje",
+          paint: { "line-color": "#3d3d8f", "line-width": 1.5, "line-dasharray": [3, 2] },
+        },
+        {
+          id: "dzialki-line",
+          type: "line",
+          source: "dzialki",
+          "source-layer": "dzialki",
+          paint: { "line-color": "#4a4a4a", "line-width": ["interpolate", ["linear"], ["zoom"], 14, 0.3, 18, 1.2] },
+        },
+        {
+          id: "budynki-fill",
+          type: "fill",
+          source: "budynki",
+          "source-layer": "budynki",
+          paint: { "fill-color": "#9c7b62", "fill-opacity": 0.6 },
+        },
+        {
+          id: "budynki-line",
+          type: "line",
+          source: "budynki",
+          "source-layer": "budynki",
+          paint: { "line-color": "#5e4636", "line-width": 0.6 },
+        },
+        {
+          id: "wybor-fill",
+          type: "fill",
+          source: "wybor",
+          paint: { "fill-color": "#d1495b", "fill-opacity": 0.15 },
+        },
+        {
+          id: "wybor-line",
+          type: "line",
+          source: "wybor",
+          paint: { "line-color": "#d1495b", "line-width": 3 },
+        },
+      ],
+    },
+  });
+}
+
+let map;
+
+/** Podświetla obiekty (geometrie GeoJSON z API); pusta lista czyści wybór. */
+function highlight(...geometries) {
+  const features = geometries.filter(Boolean).map((geometry) => ({ type: "Feature", geometry, properties: {} }));
+  map.getSource("wybor").setData({ type: "FeatureCollection", features });
+}
+
+function bounds(geometry) {
+  const box = new maplibregl.LngLatBounds();
+  const visit = (coordinates) =>
+    typeof coordinates[0] === "number" ? box.extend(coordinates) : coordinates.forEach(visit);
+  visit(geometry.coordinates);
+  return box;
+}
+
+/** Przeładowanie kafelków po zasileniu bazy (znacznik czasu omija pamięć podręczną przeglądarki). */
+function reloadTiles() {
+  const stamp = Date.now();
+  for (const layer of Object.keys(TILE_LAYERS)) {
+    map.getSource(layer).setTiles([`${window.location.origin}${API.tiles}/${layer}/{z}/{x}/{y}.pbf?t=${stamp}`]);
+  }
+}
+
+function setupLayerToggles() {
+  for (const input of document.querySelectorAll("[data-layer]")) {
+    input.addEventListener("change", () => {
+      const visibility = input.checked ? "visible" : "none";
+      for (const id of LAYER_GROUPS[input.dataset.layer]) map.setLayoutProperty(id, "visibility", visibility);
+    });
+  }
+  $("legend").replaceChildren(
+    ...Object.entries(ZONES).map(([symbol, [name, color]]) =>
+      el("li", {}, el("span", { class: "swatch", style: `background:${color}` }), `${symbol} – ${name}`),
+    ),
+  );
+}
+
+// --- panel ---
+
+let panelRequest = 0;
+
+/** Wyświetla wynik wczytania w panelu; starsze odpowiedzi (kliknięcie w trakcie ładowania) są pomijane. */
+async function showInPanel(load) {
+  const request = ++panelRequest;
+  $("panel-content").replaceChildren(el("p", { class: "muted" }, "Wczytywanie…"));
+  try {
+    const content = await load();
+    // Treść panelu to zagnieżdżone listy węzłów z pustymi miejscami (null) – do replaceChildren tylko węzły
+    if (request === panelRequest) $("panel-content").replaceChildren(...nodes(content));
+  } catch (error) {
+    if (request !== panelRequest) return;
+    const text = error instanceof ApiError && error.status === 404 ? error.message : `Nie udało się wczytać: ${error.message}`;
+    $("panel-content").replaceChildren(el("p", { class: "muted" }, text));
+    highlight();
+  }
+}
+
+/** Odnośnik do panelu strefy lub regulacji z powrotem do działki; sam tekst, gdy brak identyfikatora. */
+function planLink(text, show, lokalnyId, parcelId, address) {
+  return lokalnyId ? el("a", { onclick: () => show(lokalnyId, { fit: true, parcelId, address }) }, text) : text;
+}
+
+function zoneSection(zone, parcelId, address) {
+  return el(
+    "div",
+    { class: "zone", style: `--zone-color:${zoneColor(zone.symbol)}` },
+    el(
+      "h4",
+      {},
+      planLink(zone.oznaczenie, showZone, zone.lokalny_id, parcelId, address),
+      ` – ${zoneName(zone.symbol, zone.nazwa)}`,
+    ),
+    rows([["Część działki", `${area(zone.pole_m2)} (${percent(zone.udzial)})`], ...zoneParameters(zone)]),
+  );
+}
+
+/** Parametry zabudowy strefy (panel działki i panel strefy). */
+function zoneParameters(zone) {
+  return [
+      ["Maks. wysokość zabudowy", zone.maks_wysokosc_zabudowy === null ? "—" : `${number(zone.maks_wysokosc_zabudowy, 1)} m`],
+      ["Maks. nadziemna intensywność zabudowy", number(zone.maks_nadziemna_intensywnosc_zabudowy, 2)],
+      [
+        "Maks. udział powierzchni zabudowy",
+        zone.maks_udzial_powierzchni_zabudowy === null ? "—" : `${number(zone.maks_udzial_powierzchni_zabudowy, 0)}%`,
+      ],
+      [
+        "Min. udział powierzchni biologicznie czynnej",
+        zone.min_udzial_powierzchni_biologicznie_czynnej === null
+          ? "—"
+          : `${number(zone.min_udzial_powierzchni_biologicznie_czynnej, 0)}%`,
+      ],
+      // Profile funkcjonalne; wiersz bez profili jest pomijany
+      ["Profil podstawowy", zone.profile_podstawowe?.length ? zone.profile_podstawowe.join(", ") : undefined],
+      ["Profil dodatkowy", zone.profile_dodatkowe?.length ? zone.profile_dodatkowe.join(", ") : undefined],
+      ["Akt planowania", zone.akt_tytul],
+  ];
+}
+
+function parcelContent(details, { address, fit = false } = {}) {
+  const { parcel, buildings, zones, regulations } = details;
+  highlight(parcel.geometry);
+  if (fit) fitTo(parcel.geometry);
+  const research = zones.some((zone) => zone.dane_badawcze) || regulations.some((r) => r.dane_badawcze);
+  return [
+    address ? el("p", { class: "muted" }, address) : null,
+    el("h2", {}, `Działka ${parcel.numer_dzialki ?? parcel.id_dzialki}`),
+    rows([
+      ["Identyfikator", parcel.id_dzialki],
+      ["Obręb", [parcel.numer_obrebu, parcel.nazwa_obrebu].filter(Boolean).join(" ") || "—"],
+      ["Gmina", parcel.nazwa_gminy],
+      ["Pole (z geometrii)", area(parcel.pole_m2)],
+      ["Data danych EGiB", date(parcel.data)],
+    ]),
+    el("h3", {}, "Plan ogólny"),
+    research ? el("div", { class: "warning" }, RESEARCH_DATA_WARNING) : null,
+    zones.length
+      ? zones.map((zone) => zoneSection(zone, parcel.id_dzialki, address))
+      : el("p", { class: "muted" }, "Działka nie leży w żadnej strefie planu."),
+    regulations.length
+      ? [
+          el("h3", {}, "Regulacje"),
+          el("ul", {}, regulations.map((r) =>
+            el(
+              "li",
+              {},
+              planLink(r.oznaczenie, showRegulation, r.lokalny_id, parcel.id_dzialki, address),
+              ` – ${r.nazwa ?? words(r.rodzaj)} (${area(r.pole_m2)})`,
+            ),
+          )),
+        ]
+      : null,
+    el("h3", {}, "Budynki"),
+    buildings.length
+      ? el("ul", {}, buildings.map((b) =>
+          el(
+            "li",
+            {},
+            el("a", { onclick: () => showBuilding(b.id_budynku, { parcelId: parcel.id_dzialki, address }) }, b.id_budynku),
+            ` – ${area(b.pole_m2)}`,
+            b.kondygnacje_nadziemne ? `, kondygnacje: ${b.kondygnacje_nadziemne}` : "",
+          ),
+        ))
+      : el("p", { class: "muted" }, "Brak budynków na działce."),
+  ];
+}
+
+function showParcel(id, options) {
+  return showInPanel(async () => parcelContent(await api(API.parcel, { id }), options));
+}
+
+function showParcelAt(lngLat) {
+  return showInPanel(async () => {
+    const parcel = await api(API.parcelAt, { lon: lngLat.lng, lat: lngLat.lat });
+    return parcelContent(await api(API.parcel, { id: parcel.id_dzialki }));
+  });
+}
+
+/** Panel budynku z przyciskiem powrotu do działki: tej, z której listy wybrano budynek, albo działki w klikniętym punkcie. */
+function showBuilding(id, { lngLat, parcelId, address } = {}) {
+  const back = parcelId
+    ? el("button", { type: "button", onclick: () => showParcel(parcelId, { address }) }, "Wróć do działki")
+    : lngLat
+      ? el("button", { type: "button", onclick: () => showParcelAt(lngLat) }, "Działka pod budynkiem")
+      : null;
+  return showInPanel(async () => {
+    const building = await api(API.building, { id });
+    highlight(building.geometry);
+    return [
+      el("h2", {}, "Budynek"),
+      rows([
+        ["Identyfikator", building.id_budynku],
+        ["Rodzaj (kod KŚT)", building.rodzaj],
+        ["Kondygnacje nadziemne", building.kondygnacje_nadziemne],
+        ["Kondygnacje podziemne", building.kondygnacje_podziemne],
+        ["Pole obrysu", area(building.pole_m2)],
+        ["Data danych EGiB", date(building.data)],
+      ]),
+      el("h3", {}, "Adresy"),
+      building.adresy.length
+        ? el("ul", {}, building.adresy.map((adres) => el("li", {}, adres)))
+        : el("p", { class: "muted" }, "Brak adresów w obrysie."),
+      back ? el("p", {}, back) : null,
+    ];
+  });
+}
+
+/** Przybliża mapę do obrysu obiektu (strefa planu bywa dużo większa niż widok). */
+function fitTo(geometry) {
+  if (geometry) map.fitBounds(bounds(geometry), { padding: 40, maxZoom: 18 });
+}
+
+/** Przycisk powrotu do działki, z której panelu otwarto obiekt. */
+function backToParcel(parcelId, address) {
+  return parcelId
+    ? el("p", {}, el("button", { type: "button", onclick: () => showParcel(parcelId, { address, fit: true }) }, "Wróć do działki"))
+    : null;
+}
+
+function showZone(id, { fit = false, parcelId, address } = {}) {
+  return showInPanel(async () => {
+    const zone = await api(API.zone, { id });
+    highlight(zone.geometry);
+    if (fit) fitTo(zone.geometry);
+    return [
+      el("h2", { class: "zone", style: `--zone-color:${zoneColor(zone.symbol)}` }, `Strefa ${zone.oznaczenie}`),
+      el("p", {}, zoneName(zone.symbol, zone.nazwa)),
+      zone.dane_badawcze ? el("div", { class: "warning" }, RESEARCH_DATA_WARNING) : null,
+      rows([
+        ["Symbol", zone.symbol],
+        ["Nazwa w planie", zone.nazwa_alternatywna ?? undefined],
+        ["Pole strefy", area(zone.pole_m2)],
+        ...zoneParameters(zone),
+        ["Status", zone.status ?? undefined],
+        ["Obowiązuje od", zone.obowiazuje_od ? date(zone.obowiazuje_od) : undefined],
+        ["Identyfikator lokalny", zone.lokalny_id],
+      ]),
+      backToParcel(parcelId, address),
+    ];
+  });
+}
+
+function showRegulation(id, { fit = false, parcelId, address } = {}) {
+  return showInPanel(async () => {
+    const regulation = await api(API.regulation, { id });
+    highlight(regulation.geometry);
+    if (fit) fitTo(regulation.geometry);
+    return [
+      el("h2", {}, `Regulacja ${regulation.oznaczenie}`),
+      el("p", {}, regulation.nazwa ?? words(regulation.rodzaj)),
+      regulation.dane_badawcze ? el("div", { class: "warning" }, RESEARCH_DATA_WARNING) : null,
+      rows([
+        ["Rodzaj", words(regulation.rodzaj)],
+        ["Symbol", regulation.symbol],
+        ["Pole", area(regulation.pole_m2)],
+        ["Akt planowania", regulation.akt_tytul],
+        ["Status", regulation.status ?? undefined],
+        ["Obowiązuje od", regulation.obowiazuje_od ? date(regulation.obowiazuje_od) : undefined],
+        ["Identyfikator lokalny", regulation.lokalny_id],
+      ]),
+      backToParcel(parcelId, address),
+    ];
+  });
+}
+
+
+function onMapClick(event) {
+  const visible = map.getLayoutProperty("budynki-fill", "visibility") !== "none";
+  const [building] = visible ? map.queryRenderedFeatures(event.point, { layers: ["budynki-fill"] }) : [];
+  if (building?.properties.id_budynku) showBuilding(building.properties.id_budynku, { lngLat: event.lngLat });
+  else showParcelAt(event.lngLat);
+}
+
+// --- wyszukiwarka ---
+
+// Zakładki okienka wyszukiwania: parametr kind w /api/search, podpowiedź i etykieta wyniku
+const SEARCH_TABS = {
+  adres: { hint: "Ulica i numer, np. najświętszej maryi panny 1 (wielkość liter i polskie znaki bez znaczenia)." },
+  dzialka: { hint: "Identyfikator (246401_1.0095.58/4), obręb i numer (95 58/4) albo sam numer (58/4)." },
+  budynek: { hint: "Identyfikator EGiB budynku (także początek) albo adres – budynek z tym adresem." },
+  pog: { hint: "Oznaczenie strefy lub regulacji (1SU, 12OUZ), symbol (SU) albo nazwa (usługowa)." },
+};
+const RESULT_KINDS = { adres: "adres", dzialka: "działka", budynek: "budynek", strefa: "strefa", regulacja: "regulacja" };
+const SEARCH_TAB_KEY = "spacerownik.searchTab";
+
+/** Etykieta wyniku; strefa dostaje nazwę z legendy (w bazie jest kod listy, np. StrefaUslugowa). */
+function resultLabel(result) {
+  return result.kind === "strefa" && ZONES[result.symbol] ? `${result.label} – ${ZONES[result.symbol][0]}` : result.label;
+}
+
+function chooseResult(result) {
+  if (result.kind === "strefa" || result.kind === "regulacja") {
+    // Obiekt planu bywa duży: mapa dopasowuje się do obrysu po wczytaniu panelu
+    (result.kind === "strefa" ? showZone : showRegulation)(result.id, { fit: true });
+    return;
+  }
+  map.flyTo({ center: [result.lon, result.lat], zoom: 18 });
+  if (result.kind === "budynek") showBuilding(result.id_budynku, { lngLat: { lng: result.lon, lat: result.lat } });
+  else if (result.id_dzialki) showParcel(result.id_dzialki, { address: result.kind === "adres" ? result.label : null });
+  else if (result.id_budynku) showBuilding(result.id_budynku);
+}
+
+// Pola wyszukiwania szczegółowego (GET /api/search/<zakładka>): tekst, lista z /api/dictionary albo zakres od–do.
+// parent: pole, którego wartość zawęża listę (obręby jednostki, ulice miejscowości); only: obiekt planu, dla
+// którego pole ma sens (strefa albo regulacja)
+const DETAIL_FIELDS = {
+  adres: [
+    { name: "miejscowosc", label: "Miejscowość", type: "select", dictionary: "miejscowosci" },
+    { name: "ulica", label: "Ulica", type: "text", dictionary: "ulice", parent: "miejscowosc" },
+    { name: "numer", label: "Numer", type: "text", placeholder: "np. 12 (także 12A, 12/14)" },
+  ],
+  dzialka: [
+    { name: "id", label: "Identyfikator", type: "text", placeholder: "początek, np. 246401_1.0095." },
+    { name: "jednostka", label: "Jednostka (TERYT)", type: "select", dictionary: "jednostki" },
+    { name: "obreb", label: "Obręb", type: "select", dictionary: "obreby", parent: "jednostka" },
+    { name: "numer", label: "Numer działki", type: "text", placeholder: "np. 58 (także 58/1) albo 58/4" },
+  ],
+  budynek: [
+    { name: "id", label: "Identyfikator", type: "text", placeholder: "początek identyfikatora EGiB" },
+    { name: "jednostka", label: "Jednostka (TERYT)", type: "select", dictionary: "jednostki" },
+    { name: "obreb", label: "Obręb", type: "select", dictionary: "obreby", parent: "jednostka" },
+    { name: "numer", label: "Numer budynku", type: "text", placeholder: "numer w obrębie z identyfikatora" },
+    { name: "ulica", label: "Ulica", type: "text", dictionary: "ulice" },
+    { name: "numer_adresu", label: "Numer adresu", type: "text" },
+  ],
+  pog: [
+    {
+      name: "obiekt",
+      label: "Obiekt",
+      type: "select",
+      options: [["strefa", "Strefy planistyczne"], ["regulacja", "Regulacje"]],
+    },
+    { name: "oznaczenie", label: "Oznaczenie", type: "text", placeholder: "początek, np. 1S" },
+    {
+      name: "symbol",
+      label: "Strefa",
+      type: "select",
+      dictionary: "symbole_stref",
+      only: "strefa",
+      format: (entry) => `${entry.value} – ${zoneName(entry.value, entry.value)}`,
+    },
+    { name: "profil_podstawowy", label: "Profil podstawowy", type: "select", dictionary: "profile_podstawowe", only: "strefa" },
+    { name: "profil_dodatkowy", label: "Profil dodatkowy", type: "select", dictionary: "profile_dodatkowe", only: "strefa" },
+    { name: "wysokosc", label: "Maks. wysokość zabudowy (m)", type: "range", only: "strefa" },
+    { name: "intensywnosc", label: "Maks. intensywność zabudowy", type: "range", only: "strefa" },
+    { name: "zabudowa", label: "Maks. udział pow. zabudowy (%)", type: "range", only: "strefa" },
+    { name: "pbc", label: "Min. udział pow. biol. czynnej (%)", type: "range", only: "strefa" },
+    {
+      name: "rodzaj",
+      label: "Rodzaj regulacji",
+      type: "select",
+      dictionary: "rodzaje_regulacji",
+      only: "regulacja",
+      format: (entry) => words(entry.label),
+    },
+  ],
+};
+// Wyszukiwanie szczegółowe zwraca najwyżej tyle wyników (limit API)
+const DETAIL_LIMIT = 50;
+
+const dictionaryCache = new Map();
+
+/** Lista wartości pola z liczbą obiektów; wynik zapamiętany na czas działania strony. */
+function dictionary(name, parent) {
+  const key = `${name}|${parent ?? ""}`;
+  if (!dictionaryCache.has(key)) {
+    const params = parent ? { parent } : {};
+    const request = api(`${API.dictionary}/${name}`, params).catch((error) => {
+      dictionaryCache.delete(key);
+      throw error;
+    });
+    dictionaryCache.set(key, request);
+  }
+  return dictionaryCache.get(key);
+}
+
+/** Formularz szczegółowy zakładki; `values` to stan pól zakładki, `onChange(opóźnienie)` uruchamia wyszukiwanie. */
+function detailForm(kind, values, onChange) {
+  const fields = DETAIL_FIELDS[kind];
+  const rowsByName = new Map();
+  const inputs = new Map();
+
+  const set = (name, value) => {
+    if (value === "" || value === undefined) delete values[name];
+    else values[name] = value;
+  };
+
+  const fillSelect = async (field, select) => {
+    const parent = field.parent ? values[field.parent] : undefined;
+    select.replaceChildren(el("option", { value: "" }, "wczytywanie…"));
+    try {
+      const entries = await dictionary(field.dictionary, parent);
+      const label = field.format ?? ((entry) => entry.label);
+      select.replaceChildren(
+        el("option", { value: "" }, "— dowolna —"),
+        ...entries.map((entry) => el("option", { value: entry.value }, `${label(entry)} (${number(entry.count)})`)),
+      );
+      select.value = values[field.name] ?? "";
+    } catch (error) {
+      select.replaceChildren(el("option", { value: "" }, `lista niedostępna: ${error.message}`));
+    }
+  };
+
+  const fillDatalist = async (field, datalist) => {
+    const parent = field.parent ? values[field.parent] : undefined;
+    try {
+      const entries = await dictionary(field.dictionary, parent);
+      datalist.replaceChildren(...entries.map((entry) => el("option", { value: entry.value })));
+    } catch {
+      datalist.replaceChildren();
+    }
+  };
+
+  // Pola zależne od obiektu planu (strefa albo regulacja) są widoczne tylko dla wybranego obiektu
+  const updateVisibility = () => {
+    const object = values.obiekt ?? "strefa";
+    for (const field of fields) if (field.only) rowsByName.get(field.name).hidden = field.only !== object;
+  };
+
+  // Zmiana pola nadrzędnego czyści i przeładowuje pola od niego zależne
+  const resetChildren = (parentName) => {
+    for (const child of fields.filter((field) => field.parent === parentName)) {
+      delete values[child.name];
+      const [childControl, childList] = inputs.get(child.name);
+      if (child.type === "select") {
+        fillSelect(child, childControl);
+      } else {
+        childControl.value = "";
+        fillDatalist(child, childList);
+      }
+    }
+  };
+
+  const selectControl = (field) => {
+    const select = el("select", { name: field.name });
+    if (field.options) {
+      select.append(...field.options.map(([value, text]) => el("option", { value }, text)));
+      select.value = values[field.name] ?? field.options[0][0];
+      set(field.name, select.value);
+    } else {
+      fillSelect(field, select);
+    }
+    select.addEventListener("change", () => {
+      set(field.name, select.value);
+      resetChildren(field.name);
+      updateVisibility();
+      onChange(0);
+    });
+    inputs.set(field.name, [select]);
+    return select;
+  };
+
+  const rangeControl = (field) => {
+    const box = el("span", { class: "range" });
+    for (const suffix of ["od", "do"]) {
+      const name = `${field.name}_${suffix}`;
+      const input = el("input", {
+        type: "number",
+        name,
+        min: "0",
+        step: "any",
+        placeholder: suffix,
+        "aria-label": `${field.label} ${suffix}`,
+      });
+      input.value = values[name] ?? "";
+      input.addEventListener("input", () => {
+        set(name, input.value.trim());
+        onChange(SEARCH_DELAY_MS);
+      });
+      box.append(input);
+    }
+    return box;
+  };
+
+  const textControl = (field) => {
+    const input = el("input", {
+      type: "text",
+      name: field.name,
+      autocomplete: "off",
+      spellcheck: "false",
+      placeholder: field.placeholder,
+    });
+    input.value = values[field.name] ?? "";
+    let datalist = null;
+    if (field.dictionary) {
+      // Podpowiedzi z bazy (np. nazwy ulic); można też wpisać fragment
+      datalist = el("datalist", { id: `lista-${kind}-${field.name}` });
+      input.setAttribute("list", datalist.id);
+      fillDatalist(field, datalist);
+    }
+    input.addEventListener("input", () => {
+      set(field.name, input.value.trim());
+      onChange(SEARCH_DELAY_MS);
+    });
+    inputs.set(field.name, [input, datalist]);
+    return [input, datalist];
+  };
+
+  const controls = { select: selectControl, range: rangeControl, text: textControl };
+  const form = el("div", { class: "search-form" });
+  for (const field of fields) {
+    const row = el("label", { class: "field" }, el("span", {}, field.label), controls[field.type](field));
+    rowsByName.set(field.name, row);
+    form.append(row);
+  }
+  updateVisibility();
+  return form;
+}
+
+/** Parametry wyszukiwania szczegółowego: wypełnione pola bez pól ukrytych dla wybranego obiektu planu. */
+function detailParams(kind, values) {
+  const object = values.obiekt ?? "strefa";
+  const visible = new Set(
+    DETAIL_FIELDS[kind]
+      .filter((field) => !field.only || field.only === object)
+      .flatMap((field) => (field.type === "range" ? [`${field.name}_od`, `${field.name}_do`] : [field.name])),
+  );
+  return Object.fromEntries(Object.entries(values).filter(([name, value]) => visible.has(name) && value !== ""));
+}
+
+function setupSearch() {
+  const dialog = $("search-dialog");
+  const opener = $("search-open");
+  const input = $("search");
+  const list = $("search-results");
+  const details = $("search-details");
+  const tabs = [...dialog.querySelectorAll("[data-kind]")];
+  let kind = SEARCH_TABS[localStorage.getItem(SEARCH_TAB_KEY)] ? localStorage.getItem(SEARCH_TAB_KEY) : "adres";
+  // Stan pól szczegółowych każdej zakładki zostaje przy przełączaniu zakładek
+  const detailValues = Object.fromEntries(Object.keys(DETAIL_FIELDS).map((name) => [name, {}]));
+  let timer;
+  let controller;
+  let results = [];
+  let active = -1;
+  let truncated = false;
+
+  const open = () => {
+    dialog.hidden = false;
+    opener.setAttribute("aria-expanded", "true");
+    if (!details.open) {
+      input.focus();
+      input.select();
+    }
+  };
+
+  const close = () => {
+    dialog.hidden = true;
+    opener.setAttribute("aria-expanded", "false");
+  };
+
+  const render = () => {
+    list.replaceChildren(
+      ...nodes([
+        results.length
+          ? results.map((result, index) =>
+              el(
+                "li",
+                { role: "option", "aria-selected": index === active ? "true" : "false", onclick: () => choose(index) },
+                el("span", { class: "kind" }, RESULT_KINDS[result.kind] ?? result.kind),
+                resultLabel(result),
+              ),
+            )
+          : el("li", { class: "empty" }, "Brak wyników."),
+        truncated ? el("li", { class: "empty" }, `Pokazano pierwsze ${DETAIL_LIMIT} wyników – zawęź wyszukiwanie.`) : null,
+      ]),
+    );
+  };
+
+  const choose = (index) => {
+    const result = results[index];
+    if (!result) return;
+    close();
+    chooseResult(result);
+  };
+
+  const run = async (request, limit) => {
+    controller?.abort();
+    controller = new AbortController();
+    try {
+      results = await request(controller.signal);
+      truncated = limit !== undefined && results.length >= limit;
+      active = -1;
+      render();
+    } catch (error) {
+      if (error.name === "AbortError") return;
+      results = [];
+      list.replaceChildren(el("li", { class: "empty" }, error.message));
+    }
+  };
+
+  const clear = () => {
+    controller?.abort();
+    results = [];
+    list.replaceChildren();
+  };
+
+  // Otwarta sekcja „Szczegółowe” przejmuje wyszukiwanie: wyniki z pól formularza zamiast z pola szybkiego
+  const schedule = (delay) => {
+    clearTimeout(timer);
+    if (details.open) {
+      const params = detailParams(kind, detailValues[kind]);
+      // Sam wybór obiektu planu (strefy albo regulacje) to jeszcze nie warunek
+      if (!Object.keys(params).some((name) => name !== "obiekt")) return clear();
+      const request = (signal) => api(`${API.search}/${kind}`, { ...params, limit: DETAIL_LIMIT }, { signal });
+      timer = setTimeout(() => run(request, DETAIL_LIMIT), delay);
+      return;
+    }
+    const query = input.value.trim();
+    // Numer działki może mieć jeden znak; pozostałe rodzaje wymagają co najmniej dwóch
+    if (query.length < (kind === "dzialka" ? 1 : 2)) return clear();
+    const request = (signal) => api(API.search, { q: query, kind }, { signal });
+    timer = setTimeout(() => run(request), delay);
+  };
+
+  const showDetails = () => {
+    input.hidden = details.open;
+    $("search-hint").hidden = details.open;
+    $("search-form").replaceChildren(...nodes(details.open ? detailForm(kind, detailValues[kind], schedule) : null));
+    schedule(0);
+  };
+
+  const selectTab = (name) => {
+    kind = name;
+    localStorage.setItem(SEARCH_TAB_KEY, name);
+    for (const tab of tabs) tab.setAttribute("aria-selected", tab.dataset.kind === name ? "true" : "false");
+    $("search-hint").textContent = SEARCH_TABS[name].hint;
+    input.placeholder = `Szukaj: ${tabs.find((tab) => tab.dataset.kind === name).textContent}`;
+    if (!details.open) input.focus();
+    // Ten sam tekst albo te same pola w nowej zakładce wyszukiwane od razu
+    showDetails();
+  };
+
+  for (const tab of tabs) tab.addEventListener("click", () => selectTab(tab.dataset.kind));
+  details.addEventListener("toggle", showDetails);
+  opener.addEventListener("click", () => (dialog.hidden ? open() : close()));
+  input.addEventListener("input", () => schedule(SEARCH_DELAY_MS));
+
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") return close();
+    if (!results.length) return;
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      const step = event.key === "ArrowDown" ? 1 : -1;
+      active = (active + step + results.length) % results.length;
+      render();
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      choose(Math.max(active, 0));
+    }
+  });
+
+  // Kliknięcie poza okienkiem i przyciskiem zamyka okienko; Esc poza polem też
+  document.addEventListener("mousedown", (event) => {
+    if (!dialog.hidden && !dialog.contains(event.target) && !opener.contains(event.target)) close();
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !dialog.hidden) close();
+    // Skrót "/" otwiera wyszukiwarkę, gdy kursor nie stoi w polu formularza
+    const typing = ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName);
+    if (event.key === "/" && dialog.hidden && !typing) {
+      event.preventDefault();
+      open();
+    }
+  });
+
+  selectTab(kind);
+}
+
+// --- stan danych i inicjalne zasilenie ---
+
+function showBanner(text, { action = false, disabled = false } = {}) {
+  $("banner").hidden = false;
+  $("banner-text").textContent = text;
+  $("banner-action").hidden = !action;
+  $("banner-action").disabled = disabled;
+}
+
+const hideBanner = () => ($("banner").hidden = true);
+
+function importProgress(state) {
+  const pages = state.pages_total ? ` (strona ${state.pages_done ?? 0} z ${state.pages_total})` : "";
+  return `Zasilanie bazy: ${state.step ?? "przygotowanie"}${pages}…`;
+}
+
+async function pollImport() {
+  let state;
+  try {
+    state = await api(API.importStatus);
+  } catch (error) {
+    showBanner(`Nie udało się odczytać stanu zasilenia: ${error.message}`);
+    return;
+  }
+  if (state.status === "running") {
+    showBanner(importProgress(state));
+    setTimeout(pollImport, IMPORT_POLL_MS);
+  } else if (state.status === "done") {
+    const saved = state.results.reduce((sum, result) => sum + result.saved, 0);
+    showBanner(`Baza zasilona: ${number(saved)} obiektów.`);
+    reloadTiles();
+    setTimeout(hideBanner, 8000);
+  } else if (state.status === "failed") {
+    showBanner(`Zasilenie nie powiodło się: ${state.message ?? "nieznany błąd"}`, { action: true });
+  } else {
+    // idle albo skipped: nic nie trwa – sprawdzamy, czy baza nadal jest pusta
+    await checkData();
+  }
+}
+
+async function startImport() {
+  showBanner("Uruchamianie zasilenia…", { action: true, disabled: true });
+  try {
+    await api(API.importInitial, {}, { method: "POST" });
+  } catch (error) {
+    // 409: zasilenie już trwa albo baza ma dane – stan pokaże odczyt statusu
+    if (!(error instanceof ApiError && error.status === 409)) {
+      showBanner(`Nie udało się uruchomić zasilenia: ${error.message}`, { action: true });
+      return;
+    }
+  }
+  pollImport();
+}
+
+async function checkData() {
+  try {
+    const [status, importState] = await Promise.all([api(API.dataStatus), api(API.importStatus)]);
+    if (importState.status === "running") return pollImport();
+    if (status.empty) {
+      showBanner("Baza danych jest pusta. Zasil ją danymi EGiB, adresami i planem ogólnym.", { action: true });
+    } else if (status.plan_dane_badawcze) {
+      showBanner(RESEARCH_DATA_WARNING);
+    } else {
+      hideBanner();
+    }
+  } catch (error) {
+    showBanner(error instanceof ApiError && error.status === 503 ? "Baza danych nie odpowiada." : error.message);
+  }
+}
+
+// --- start ---
+
+function start() {
+  try {
+    map = createMap();
+  } catch (error) {
+    // MapLibre 6 wymaga WebGL2; bez niego konstruktor rzuca wyjątek
+    $("map").replaceChildren(
+      el("p", { class: "map-error" }, `Nie można wyświetlić mapy (przeglądarka bez WebGL2?): ${error.message}`),
+    );
+    return;
+  }
+  map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-left");
+  map.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-right");
+  map.on("load", setupLayerToggles);
+  map.on("click", onMapClick);
+  map.on("mouseenter", "budynki-fill", () => (map.getCanvas().style.cursor = "pointer"));
+  map.on("mouseleave", "budynki-fill", () => (map.getCanvas().style.cursor = ""));
+  map.on("error", (event) => console.warn("MapLibre:", event.error?.message ?? event));
+  $("banner-action").addEventListener("click", startImport);
+  setupSearch();
+  checkData();
+}
+
+start();

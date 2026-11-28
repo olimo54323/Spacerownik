@@ -12,7 +12,10 @@ from psycopg_pool import PoolTimeout
 from spacerownik.api import map as map_api
 from spacerownik.api.app import app, get_pool
 from spacerownik.queries.buildings import Building
+from spacerownik.queries.dictionaries import Dictionary, DictionaryEntry
+from spacerownik.queries.filters import AddressFilter, BuildingFilter, ParcelFilter, PlanFilter, PlanObject
 from spacerownik.queries.parcels import Parcel, ParcelBuilding, ParcelDetails, ParcelRegulation, ZonePart
+from spacerownik.queries.plan import Regulation, Zone
 from spacerownik.queries.search import SearchResult
 from spacerownik.queries.status import DataStatus
 
@@ -66,6 +69,12 @@ def calls(monkeypatch):
         return query
 
     monkeypatch.setattr(map_api.search, "search", fake("search"))
+    monkeypatch.setattr(map_api.search, "search_kind", fake("search_kind"))
+    monkeypatch.setattr(map_api.plan, "zone", fake("zone"))
+    monkeypatch.setattr(map_api.plan, "regulation", fake("regulation"))
+    for name in ("addresses", "parcels", "buildings", "plan_objects"):
+        monkeypatch.setattr(map_api.filters, name, fake(name))
+    monkeypatch.setattr(map_api.dictionaries, "entries", fake("entries"))
     monkeypatch.setattr(map_api.parcels, "parcel_at", fake("parcel_at"))
     monkeypatch.setattr(map_api.parcels, "parcel_details", fake("parcel_details"))
     monkeypatch.setattr(map_api.buildings, "building_at", fake("building_at"))
@@ -89,6 +98,7 @@ def test_search_passes_query_and_limit(client, calls):
             "lat": 50.8,
             "id_dzialki": "246401_1.9999.1",
             "id_budynku": "B1",
+            "symbol": None,
         }
     ]
     assert calls == [("search", "testowa 1", 5)]
@@ -193,9 +203,122 @@ def test_unavailable_database_is_503(client, calls, pool):
 def test_openapi_describes_map_endpoints(client):
     paths = client().get("/openapi.json").json()["paths"]
 
-    for path in ("/api/search", "/api/parcels/at", "/api/parcel", "/api/buildings/at", "/api/building"):
+    for path in ("/api/search", "/api/parcels/at", "/api/parcel", "/api/buildings/at", "/api/building", "/api/zone"):
         assert "get" in paths[path]
     assert "/api/data/status" in paths
+
+
+def test_search_with_kind_uses_tab_search(client, calls):
+    calls.result = [SearchResult("strefa", "Strefa 1SU", "1POG-1SU", 19.1, 50.8, symbol="SU")]
+
+    response = client().get("/api/search", params={"q": "1su", "kind": "pog"})
+
+    assert response.status_code == 200
+    assert response.json()[0]["symbol"] == "SU"
+    assert calls == [("search_kind", map_api.search.SearchKind.POG, "1su", 10)]
+
+
+def test_search_with_unknown_kind_is_rejected(client, calls):
+    assert client().get("/api/search", params={"q": "1su", "kind": "drogi"}).status_code == 422
+    assert calls == []
+
+
+def test_zone_and_regulation_by_local_identifier(client, calls):
+    calls.result = Zone(
+        lokalny_id="1POG-1SU",
+        oznaczenie="1SU",
+        symbol="SU",
+        nazwa="StrefaUslugowa",
+        nazwa_alternatywna=None,
+        maks_nadziemna_intensywnosc_zabudowy=None,
+        maks_udzial_powierzchni_zabudowy=Decimal("70.0"),
+        maks_wysokosc_zabudowy=Decimal("24.00"),
+        min_udzial_powierzchni_biologicznie_czynnej=Decimal("30.0"),
+        status=None,
+        obowiazuje_od=None,
+        pole_m2=800.0,
+        akt_tytul="Plan",
+        dane_badawcze=True,
+        geometry=SQUARE,
+    )
+    zone = client().get("/api/zone", params={"id": "1POG-1SU"}).json()
+    calls.result = Regulation(
+        "1POG-1OUZ", "ObszarUzupelnieniaZabudowy", "1OUZ", "OUZ", None, None, None, 1000.0, "Plan", True, SQUARE
+    )
+    regulation = client().get("/api/regulation", params={"id": "1POG-1OUZ"}).json()
+
+    assert (zone["oznaczenie"], zone["maks_wysokosc_zabudowy"], zone["dane_badawcze"]) == ("1SU", 24.0, True)
+    assert zone["geometry"] == SQUARE
+    assert (regulation["oznaczenie"], regulation["pole_m2"]) == ("1OUZ", 1000.0)
+    assert calls == [("zone", "1POG-1SU"), ("regulation", "1POG-1OUZ")]
+
+
+def test_unknown_zone_and_regulation_are_404(client, calls):
+    assert client().get("/api/zone", params={"id": "X"}).json() == {"detail": "Brak strefy X."}
+    assert client().get("/api/regulation", params={"id": "X"}).json() == {"detail": "Brak regulacji X."}
+
+
+# --- wyszukiwanie szczegółowe i listy wartości ---
+
+
+def test_detail_search_passes_filled_fields_as_filter(client, calls):
+    calls.result = [SearchResult("dzialka", "Działka 58/4", "246401_1.0095.58/4", 19.1, 50.8, "246401_1.0095.58/4")]
+
+    response = client().get("/api/search/dzialka", params={"jednostka": "246401_1", "obreb": "0095", "numer": "58"})
+
+    assert response.status_code == 200
+    assert response.json()[0]["id"] == "246401_1.0095.58/4"
+    assert calls == [("parcels", ParcelFilter(jednostka="246401_1", obreb="0095", numer="58"), 50)]
+
+
+def test_detail_search_of_plan_with_ranges_and_regulations(client, calls):
+    calls.result = []
+
+    client().get("/api/search/pog", params={"symbol": "SU", "wysokosc_od": 12, "wysokosc_do": 24, "limit": 5})
+    client().get("/api/search/pog", params={"obiekt": "regulacja", "rodzaj": "ObszarUzupelnieniaZabudowy"})
+
+    assert calls == [
+        ("plan_objects", PlanFilter(symbol="SU", wysokosc_od=12.0, wysokosc_do=24.0), 5),
+        ("plan_objects", PlanFilter(obiekt=PlanObject.REGULACJA, rodzaj="ObszarUzupelnieniaZabudowy"), 50),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("path", "params"),
+    [
+        # Literówka w nazwie pola nie może po cichu pominąć warunku
+        ("/api/search/adres", {"ulca": "Testowa"}),
+        ("/api/search/pog", {"zabudowa_do": 120}),
+        ("/api/search/pog", {"wysokosc_od": -1}),
+        ("/api/search/pog", {"obiekt": "droga"}),
+        ("/api/search/budynek", {"limit": 51}),
+    ],
+)
+def test_detail_search_rejects_unknown_fields_and_values_out_of_range(client, calls, path, params):
+    assert client().get(path, params=params).status_code == 422
+    assert calls == []
+
+
+def test_address_and_building_detail_search(client, calls):
+    calls.result = []
+
+    client().get("/api/search/adres", params={"miejscowosc": "0930868", "ulica": "Testowa"})
+    client().get("/api/search/budynek", params={"ulica": "Testowa", "numer_adresu": "1"})
+
+    assert calls == [
+        ("addresses", AddressFilter(miejscowosc="0930868", ulica="Testowa"), 50),
+        ("buildings", BuildingFilter(ulica="Testowa", numer_adresu="1"), 50),
+    ]
+
+
+def test_dictionary_with_parent(client, calls):
+    calls.result = [DictionaryEntry("0095", "0095 Śródmieście", 1234)]
+
+    response = client().get("/api/dictionary/obreby", params={"parent": "246401_1"})
+
+    assert response.json() == [{"value": "0095", "label": "0095 Śródmieście", "count": 1234}]
+    assert calls == [("entries", Dictionary.OBREBY, "246401_1")]
+    assert client().get("/api/dictionary/drogi").status_code == 422
 
 
 # --- kafelki wektorowe ---

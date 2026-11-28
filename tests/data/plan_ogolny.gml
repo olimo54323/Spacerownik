@@ -77,6 +77,8 @@
             <app:plan xlink:href="https://www.gov.pl/zagospodarowanieprzestrzenne/app/AktPlanowaniaPrzestrzennego/PL.ZIPPZP.0000/246401-POG/1POG"/>
             <app:nazwa xlink:href="https://www.gov.pl/static/zagospodarowanieprzestrzenne/codelist/RodzajStrefyPlanistycznejKod/strefaUslugowa" xlink:title="strefa usługowa"/>
             <app:profilPodstawowy xlink:href="https://www.gov.pl/static/zagospodarowanieprzestrzenne/ontology/KPT#KPT-MPZP-U" xlink:title="teren zabudowy usługowej"/>
+            <app:profilPodstawowy xlink:href="https://www.gov.pl/static/zagospodarowanieprzestrzenne/ontology/KPT#KPT-MPZP-UHD" xlink:title="teren usług handlu detalicznego"/>
+            <app:profilDodatkowy xlink:href="https://www.gov.pl/static/zagospodarowanieprzestrzenne/ontology/KPT#KPT-MPZP-ZP" xlink:title="teren zieleni urządzonej"/>
             <app:maksNadziemnaIntensywnoscZabudowy>1.5</app:maksNadziemnaIntensywnoscZabudowy>
             <app:maksUdzialPowierzchniZabudowy>70.0</app:maksUdzialPowierzchniZabudowy>
             <app:maksWysokoscZabudowy uom="m">24.0</app:maksWysokoscZabudowy>

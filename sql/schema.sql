@@ -172,3 +172,24 @@ CREATE INDEX ix_adres_punkt_adres_trgm ON spacerownik.adres_punkt
 
 -- Identyfikator działki po prefiksie (LIKE '246401_1.0095.%'); zwykły indeks nie obsługuje LIKE przy kolacji innej niż C
 CREATE INDEX ix_dzialka_id_dzialki_prefix ON dzialka (id_dzialki varchar_pattern_ops);
+
+-- Identyfikator budynku po prefiksie (wyszukiwarka, zakładka Budynek)
+CREATE INDEX ix_budynek_id_budynku_prefix ON budynek (id_budynku varchar_pattern_ops);
+
+-- Profile funkcjonalne stref planu ogólnego (profilPodstawowy, profilDodatkowy z pliku GML; GeoBench ich nie
+-- zapisuje). Strefę wskazuje akt i lokalny_id, bo oid strefy jest nadawany przy COPY; usunięcie aktu
+-- (ponowny import planu) usuwa też profile
+CREATE TABLE spacerownik.strefa_profil (
+    akt_planowania_oid integer NOT NULL,
+    strefa_lokalny_id character varying(255) NOT NULL,
+    rodzaj character varying(20) NOT NULL,
+    kod character varying(50) NOT NULL,
+    nazwa character varying(200),
+    CONSTRAINT pk_strefa_profil PRIMARY KEY (akt_planowania_oid, strefa_lokalny_id, rodzaj, kod),
+    CONSTRAINT ck_strefa_profil_rodzaj CHECK (rodzaj IN ('podstawowy', 'dodatkowy')),
+    CONSTRAINT fk_strefa_profil_akt_planowania_oid FOREIGN KEY (akt_planowania_oid) REFERENCES public.akt_planowania (oid) ON DELETE CASCADE
+);
+CREATE INDEX ix_strefa_profil_kod ON spacerownik.strefa_profil (rodzaj, kod);
+
+-- Wyszukiwanie szczegółowe działek: jednostka, obręb i numer
+CREATE INDEX ix_dzialka_jednostka_obreb_numer ON dzialka (numer_jednostki, numer_obrebu, numer_dzialki);

@@ -1,13 +1,16 @@
 """Aplikacja FastAPI Spacerownika – obiekt `app` uruchamiany przez uvicorn."""
 
+import mimetypes
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import datetime
+from pathlib import Path
 from typing import Annotated, Literal
 
 import psycopg
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from psycopg_pool import ConnectionPool, PoolTimeout
 from pydantic import BaseModel
 
@@ -179,3 +182,22 @@ def initial_import_status(
     """Stan zasilenia: `idle` (nie uruchamiano), `running` z bieżącym krokiem i postępem stron, `done` z wynikami
     warstw, `skipped` (baza miała dane) albo `failed` z komunikatem błędu."""
     return _status_response(runner.state.snapshot())
+
+
+# Moduły ES przeglądarka wykonuje tylko z typem JavaScript, a w Windows typ .js bywa nadpisany w rejestrze
+mimetypes.add_type("text/javascript", ".js")
+mimetypes.add_type("text/javascript", ".mjs")
+
+
+def mount_web(app: FastAPI, directory: Path) -> bool:
+    """Interfejs mapy (pliki statyczne) pod "/"; False, gdy katalogu brak (samo API, np. w testach).
+
+    Montowanie musi być ostatnie: ścieżki zarejestrowane wcześniej (API, /docs) mają pierwszeństwo.
+    """
+    if not directory.is_dir():
+        return False
+    app.mount("/", StaticFiles(directory=directory, html=True), name="web")
+    return True
+
+
+mount_web(app, get_settings().web_dir)

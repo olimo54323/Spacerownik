@@ -18,9 +18,13 @@ from spacerownik.importers.gml_features import read_features
 from spacerownik.importers.layers import map_layer
 from spacerownik.importers.report import ImportReport
 from spacerownik.importers.sources import WfsLayer, WfsTarget
+from spacerownik.queries import filters
 from spacerownik.queries.buildings import building, building_at, building_for_address
+from spacerownik.queries.dictionaries import Dictionary, entries
+from spacerownik.queries.filters import AddressFilter, BuildingFilter, ParcelFilter, PlanFilter, PlanObject
 from spacerownik.queries.parcels import parcel_at, parcel_details
-from spacerownik.queries.search import search
+from spacerownik.queries.plan import regulation, zone
+from spacerownik.queries.search import SearchKind, search, search_kind
 from spacerownik.queries.status import data_status
 from spacerownik.queries.tiles import TileLayer, tile, tile_for
 
@@ -71,6 +75,12 @@ def conn(database):
             " VALUES (%s, '1SU', '1POG-1SU', 'SU', 'StrefaUslugowa', 24.0,"
             " ST_Multi(ST_MakeEnvelope(507990, 329990, 508010, 330030, 2180)))",
             (akt_oid,),
+        )
+        connection.execute(
+            "INSERT INTO spacerownik.strefa_profil (akt_planowania_oid, strefa_lokalny_id, rodzaj, kod, nazwa)"
+            " VALUES (%(akt)s, '1POG-1SU', 'podstawowy', 'KPT-MPZP-U', 'teren usług'),"
+            " (%(akt)s, '1POG-1SU', 'dodatkowy', 'KPT-MPZP-ZP', 'teren zieleni urządzonej')",
+            {"akt": akt_oid},
         )
         connection.execute(
             "INSERT INTO public.regulacja (akt_planowania_oid, rodzaj, oznaczenie, lokalny_id, symbol, geom)"
@@ -175,6 +185,179 @@ def test_data_status_counts_objects(conn):
     assert status.adresy_pobrano == POBRANO
     assert status.plan_dane_badawcze is True
     assert not status.empty
+
+
+# --- zakładki wyszukiwarki, strefa i regulacja (próbki jak wyżej) ---
+
+
+def test_parcel_tab_finds_number_in_any_precinct(conn):
+    assert [r.id for r in search_kind(conn, SearchKind.DZIALKA, "2/1")] == ["246401_1.9999.2/1"]
+    # Jeden znak: numer "1" pasuje tylko do działki 1, nie do 2/1
+    assert [r.id for r in search_kind(conn, SearchKind.DZIALKA, "1")] == ["246401_1.9999.1"]
+    assert search_kind(conn, SearchKind.DZIALKA, "testowa 1") == []
+
+
+def test_address_tab_does_not_treat_text_as_parcel(conn):
+    assert search_kind(conn, SearchKind.ADRES, "testowa 1")[0].label == "Testowa 1, Częstochowa"
+    assert search_kind(conn, SearchKind.ADRES, "246401_1.9999.2") == []
+
+
+def test_building_tab_by_identifier_and_by_address(conn):
+    by_id = search_kind(conn, SearchKind.BUDYNEK, "246401_1.9999.1_")
+    by_address = search_kind(conn, SearchKind.BUDYNEK, "testowa")
+
+    assert [(r.kind, r.id, r.id_dzialki) for r in by_id] == [("budynek", "246401_1.9999.1_BUD", "246401_1.9999.1")]
+    # Każdy budynek raz, z adresem; adres 53/55 leży poza obrysem, ale ok. 12 m od budynku 2
+    assert sorted(r.id for r in by_address) == ["246401_1.9999.1_BUD", "246401_1.9999.2_BUD"]
+    assert search_kind(conn, SearchKind.BUDYNEK, "testowa 53/55")[0].label == "Budynek: Testowa 53/55"
+
+
+@pytest.mark.parametrize(
+    ("q", "expected"),
+    [
+        ("1su", [("strefa", "1POG-1SU", "SU")]),
+        ("su", [("strefa", "1POG-1SU", "SU")]),
+        ("strefa usługowa", [("strefa", "1POG-1SU", "SU")]),
+        ("OUZ", [("regulacja", "1POG-1OUZ", "OUZ")]),
+        ("uzupełnienia", [("regulacja", "1POG-1OUZ", "OUZ")]),
+        ("mieszkaniowa", []),
+    ],
+)
+def test_plan_tab_matches_designation_symbol_and_name(conn, q, expected):
+    results = search_kind(conn, SearchKind.POG, q)
+
+    assert [(r.kind, r.id, r.symbol) for r in results] == expected
+
+
+def test_plan_tab_single_character_is_too_short(conn):
+    assert search_kind(conn, SearchKind.POG, "1") == []
+    assert search_kind(conn, SearchKind.POG, "s") == []
+
+
+def test_zone_and_regulation_by_local_identifier(conn):
+    found_zone = zone(conn, "1POG-1SU")
+    found_regulation = regulation(conn, "1POG-1OUZ")
+
+    assert (found_zone.oznaczenie, found_zone.nazwa, found_zone.akt_tytul) == ("1SU", "StrefaUslugowa", "Plan testowy")
+    assert found_zone.pole_m2 == pytest.approx(800.0)  # 20 m × 40 m
+    assert float(found_zone.maks_wysokosc_zabudowy) == 24.0
+    assert found_zone.dane_badawcze is True
+    assert found_zone.geometry["type"] == "MultiPolygon"
+    assert found_regulation.rodzaj == "ObszarUzupelnieniaZabudowy"
+    assert found_regulation.pole_m2 == pytest.approx(1000.0)  # 40 m × 25 m
+    assert zone(conn, "1POG-9XX") is None
+    assert regulation(conn, "1POG-1SU") is None
+
+
+def test_parcel_details_link_zone_and_regulation(conn):
+    details = parcel_details(conn, "246401_1.9999.1")
+
+    assert details.zones[0].lokalny_id == "1POG-1SU"
+    assert details.regulations[0].lokalny_id == "1POG-1OUZ"
+
+
+# --- wyszukiwanie szczegółowe, listy wartości i profile stref (próbki jak wyżej) ---
+
+MIEJSCOWOSC_ID = "0930868"
+
+
+@pytest.mark.parametrize(
+    ("where", "expected"),
+    [
+        (AddressFilter(ulica="testowa"), ["Testowa 1, Częstochowa", "Testowa 53/55, Częstochowa"]),
+        (AddressFilter(ulica="TESTÓWA", numer="53"), ["Testowa 53/55, Częstochowa"]),
+        (AddressFilter(miejscowosc=MIEJSCOWOSC_ID, numer="1"), ["Testowa 1, Częstochowa"]),
+        (AddressFilter(miejscowosc="0000000"), []),
+        # Bez wypełnionych pól (także same spacje) formularz nie wypisuje całej bazy
+        (AddressFilter(ulica="  "), []),
+    ],
+)
+def test_address_filter(conn, where, expected):
+    assert [r.label for r in filters.addresses(conn, where)] == expected
+
+
+def test_address_filter_result_has_building_and_parcel(conn):
+    [result] = filters.addresses(conn, AddressFilter(ulica="testowa", numer="1"))
+
+    assert (result.id, result.id_budynku, result.id_dzialki) == (ADRES_1, "246401_1.9999.1_BUD", "246401_1.9999.1")
+
+
+@pytest.mark.parametrize(
+    ("where", "expected"),
+    [
+        (ParcelFilter(jednostka="246401_1", obreb="9999", numer="2"), ["246401_1.9999.2/1"]),
+        (ParcelFilter(numer="2/1"), ["246401_1.9999.2/1"]),
+        # Numer bez ułamka nie łapie innych numerów zaczynających się tą cyfrą
+        (ParcelFilter(numer="1"), ["246401_1.9999.1"]),
+        (ParcelFilter(id="246401_1.9999.2"), ["246401_1.9999.2/1"]),
+        (ParcelFilter(obreb="0001"), []),
+        (ParcelFilter(), []),
+    ],
+)
+def test_parcel_filter(conn, where, expected):
+    assert [r.id for r in filters.parcels(conn, where)] == expected
+
+
+def test_building_filter_by_identifier_parts_and_address(conn):
+    by_parts = filters.buildings(conn, BuildingFilter(jednostka="246401_1", obreb="9999", numer="1"))
+    by_address = filters.buildings(conn, BuildingFilter(ulica="testowa", numer_adresu="53"))
+
+    assert [(r.id, r.label, r.id_dzialki) for r in by_parts] == [
+        ("246401_1.9999.1_BUD", "Budynek 246401_1.9999.1_BUD: Testowa 1", "246401_1.9999.1")
+    ]
+    # Adres 53/55 leży poza obrysami, ok. 12 m od budynku 2
+    assert [r.id for r in by_address] == ["246401_1.9999.2_BUD"]
+    assert filters.buildings(conn, BuildingFilter(obreb="9999", numer="999")) == []
+    assert filters.buildings(conn, BuildingFilter()) == []
+
+
+@pytest.mark.parametrize(
+    ("where", "expected"),
+    [
+        (PlanFilter(symbol="SU"), [("strefa", "1POG-1SU")]),
+        (PlanFilter(oznaczenie="1s"), [("strefa", "1POG-1SU")]),
+        (PlanFilter(profil_podstawowy="KPT-MPZP-U"), [("strefa", "1POG-1SU")]),
+        (PlanFilter(profil_dodatkowy="KPT-MPZP-U"), []),
+        (PlanFilter(wysokosc_od=20, wysokosc_do=24), [("strefa", "1POG-1SU")]),
+        (PlanFilter(wysokosc_od=24.5), []),
+        # Strefa bez wartości parametru nie spełnia zakresu
+        (PlanFilter(pbc_od=0), []),
+        (PlanFilter(obiekt=PlanObject.REGULACJA, rodzaj="ObszarUzupelnieniaZabudowy"), [("regulacja", "1POG-1OUZ")]),
+        (PlanFilter(obiekt=PlanObject.REGULACJA, oznaczenie="1OUZ"), [("regulacja", "1POG-1OUZ")]),
+        # Pola stref nie są warunkami dla regulacji
+        (PlanFilter(obiekt=PlanObject.REGULACJA, symbol="SU"), []),
+        (PlanFilter(), []),
+    ],
+)
+def test_plan_filter(conn, where, expected):
+    assert [(r.kind, r.id) for r in filters.plan_objects(conn, where)] == expected
+
+
+@pytest.mark.parametrize(
+    ("dictionary", "parent", "expected"),
+    [
+        (Dictionary.MIEJSCOWOSCI, None, [(MIEJSCOWOSC_ID, "Częstochowa", 2)]),
+        (Dictionary.ULICE, MIEJSCOWOSC_ID, [("Testowa", "Testowa", 2)]),
+        (Dictionary.ULICE, "0000000", []),
+        (Dictionary.JEDNOSTKI, None, [("246401_1", "246401_1 m. Częstochowa", 3)]),
+        # Nazwa obrębu równa numerowi nie jest powtarzana w etykiecie
+        (Dictionary.OBREBY, "246401_1", [("9999", "9999", 3)]),
+        (Dictionary.SYMBOLE_STREF, None, [("SU", "SU", 1)]),
+        (Dictionary.PROFILE_PODSTAWOWE, None, [("KPT-MPZP-U", "teren usług", 1)]),
+        (Dictionary.PROFILE_DODATKOWE, None, [("KPT-MPZP-ZP", "teren zieleni urządzonej", 1)]),
+        (Dictionary.RODZAJE_REGULACJI, None, [("ObszarUzupelnieniaZabudowy", "ObszarUzupelnieniaZabudowy", 1)]),
+    ],
+)
+def test_dictionary_entries_with_counts(conn, dictionary, parent, expected):
+    assert [(e.value, e.label, e.count) for e in entries(conn, dictionary, parent)] == expected
+
+
+def test_zone_and_parcel_zone_part_list_profiles(conn):
+    found = zone(conn, "1POG-1SU")
+    [part] = parcel_details(conn, "246401_1.9999.1").zones
+
+    assert (found.profile_podstawowe, found.profile_dodatkowe) == (["teren usług"], ["teren zieleni urządzonej"])
+    assert (part.profile_podstawowe, part.profile_dodatkowe) == (["teren usług"], ["teren zieleni urządzonej"])
 
 
 # --- kafelki wektorowe (próbki jak wyżej) ---

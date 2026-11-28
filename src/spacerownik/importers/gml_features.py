@@ -49,6 +49,11 @@ class FeatureRecord:
         wanted = name.lower()
         return next((prop for prop in self.properties if prop.name.lower() == wanted), None)
 
+    def find_all(self, name: str) -> list[FeatureProperty]:
+        """Wszystkie właściwości o danej nazwie w kolejności z pliku (pola powtarzalne, np. profilPodstawowy)."""
+        wanted = name.lower()
+        return [prop for prop in self.properties if prop.name.lower() == wanted]
+
     def value(self, name: str) -> str | None:
         """Tekst właściwości; None, gdy jej brak albo jest pusta."""
         prop = self.find(name)

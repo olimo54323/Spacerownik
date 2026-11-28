@@ -86,6 +86,30 @@ def test_regulation_kind_is_type_name_and_name_is_text():
     assert regulacja.obowiazuje_od == date(2025, 9, 3)
 
 
+def test_zone_profiles_are_read_with_codes_and_names():
+    plan, _ = _read()
+    su, sk = plan.strefy
+
+    assert [(p.rodzaj, p.kod, p.nazwa) for p in su.profile] == [
+        ("podstawowy", "KPT-MPZP-U", "teren zabudowy usługowej"),
+        ("podstawowy", "KPT-MPZP-UHD", "teren usług handlu detalicznego"),
+        ("dodatkowy", "KPT-MPZP-ZP", "teren zieleni urządzonej"),
+    ]
+    assert {p.strefa_lokalny_id for p in su.profile} == {"1POG-1SU"}
+    assert [(p.rodzaj, p.kod) for p in sk.profile] == [("podstawowy", "KPT-MPZP-KDG")]
+    assert len(plan.profile) == 4
+
+
+def test_repeated_profile_is_kept_once():
+    profile = (
+        '<app:profilPodstawowy xlink:href="https://www.gov.pl/static/zagospodarowanieprzestrzenne/ontology/'
+        'KPT#KPT-MPZP-KDG" xlink:title="teren drogi głównej"/>'
+    )
+    plan, _ = _read(SAMPLE.replace(profile, profile + profile))
+
+    assert [p.kod for p in plan.strefy[1].profile] == ["KPT-MPZP-KDG"]
+
+
 def test_report_counts_and_skips_formal_document():
     _, report = _read()
 

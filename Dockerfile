@@ -13,6 +13,8 @@ COPY src ./src
 RUN pip install --no-cache-dir .
 # Konfiguracja źródeł importera (spacerownik-import); po instalacji, żeby jej zmiana nie powtarzała pip install
 COPY sources.toml ./
+# Interfejs mapy serwowany przez aplikację pod "/" (SPACEROWNIK_WEB_DIR, domyślnie web)
+COPY web ./web
 
 # Aplikacja nie działa jako root
 RUN useradd --create-home spacerownik

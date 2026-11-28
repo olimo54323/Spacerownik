@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Spacerownik – Częstochowa</title>
+  <link rel="stylesheet" href="vendor/maplibre-gl/maplibre-gl.css">
+  <link rel="stylesheet" href="style.css">
+  <!-- MapLibre 6 jest modułem ES: app.js importuje go sam, bez osobnego <script> -->
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header class="bar">
+    <h1>Spacerownik</h1>
+    <button id="search-open" class="search-open" type="button" aria-controls="search-dialog" aria-expanded="false">
+      Szukaj
+    </button>
+  </header>
+
+  <!-- Okienko wyszukiwania: zakładka wybiera rodzaj obiektów (parametr kind w /api/search) -->
+  <section id="search-dialog" class="search-dialog" role="search" aria-label="Wyszukiwanie" hidden>
+    <div class="tabs" role="tablist">
+      <button type="button" role="tab" data-kind="adres">Adres</button>
+      <button type="button" role="tab" data-kind="dzialka">Działka</button>
+      <button type="button" role="tab" data-kind="budynek">Budynek</button>
+      <button type="button" role="tab" data-kind="pog">POG</button>
+    </div>
+    <input id="search" type="search" autocomplete="off" spellcheck="false"
+           aria-label="Szukana fraza" aria-controls="search-results">
+    <p id="search-hint" class="search-hint"></p>
+    <!-- Otwarta sekcja zastępuje pole szybkie formularzem z polami zakładki (GET /api/search/<zakładka>) -->
+    <details id="search-details" class="search-details">
+      <summary>Szczegółowe</summary>
+      <div id="search-form"></div>
+    </details>
+    <ul id="search-results" class="search-results" role="listbox"></ul>
+  </section>
+
+  <div id="banner" class="banner" hidden>
+    <span id="banner-text"></span>
+    <button id="banner-action" type="button" hidden>Zasil bazę</button>
+  </div>
+
+  <main class="layout">
+    <div id="map" class="map"></div>
+
+    <aside id="panel" class="panel" aria-live="polite">
+      <div id="panel-content">
+        <p class="hint">Kliknij działkę lub budynek na mapie albo wyszukaj adres.</p>
+      </div>
+    </aside>
+
+    <section class="layers" aria-label="Warstwy mapy">
+      <h2>Warstwy</h2>
+      <label><input type="checkbox" data-layer="strefy" checked> Strefy planu ogólnego</label>
+      <label><input type="checkbox" data-layer="regulacje" checked> Regulacje</label>
+      <label><input type="checkbox" data-layer="dzialki" checked> Działki</label>
+      <label><input type="checkbox" data-layer="budynki" checked> Budynki</label>
+      <details>
+        <summary>Legenda stref</summary>
+        <ul id="legend" class="legend"></ul>
+      </details>
+    </section>
+  </main>
+</body>
+</html>

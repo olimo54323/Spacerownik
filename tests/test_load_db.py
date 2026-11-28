@@ -177,3 +177,23 @@ def test_plan_reimport_replaces_the_same_act_and_keeps_other_acts(connection):
     count = "SELECT count(*) FROM {} WHERE akt_planowania_oid = ANY(%s)"
     assert connection.execute(count.format("strefa_planistyczna"), (oids,)).fetchone() == (2,)
     assert connection.execute(count.format("regulacja"), (oids,)).fetchone() == (1,)
+
+
+def test_plan_zone_profiles_are_saved_and_replaced_with_the_act(connection):
+    load_plan(connection, PLAN, AxisOrder.NORTH_EAST, dane_badawcze=True)
+    # Ponowny import usuwa akt z profilami (kaskada) i zapisuje je od nowa, bez powtórzeń
+    load_plan(connection, PLAN, AxisOrder.NORTH_EAST, dane_badawcze=True)
+
+    profiles = connection.execute(
+        "SELECT p.strefa_lokalny_id, p.rodzaj, p.kod, p.nazwa FROM spacerownik.strefa_profil p"
+        " JOIN akt_planowania a ON a.oid = p.akt_planowania_oid"
+        " WHERE a.przestrzen_nazw = %s AND a.lokalny_id = '1POG'"
+        " ORDER BY p.strefa_lokalny_id, p.rodzaj DESC, p.kod",
+        (PRZESTRZEN_NAZW,),
+    ).fetchall()
+    assert profiles == [
+        ("1POG-1SK", "podstawowy", "KPT-MPZP-KDG", "teren drogi głównej"),
+        ("1POG-1SU", "podstawowy", "KPT-MPZP-U", "teren zabudowy usługowej"),
+        ("1POG-1SU", "podstawowy", "KPT-MPZP-UHD", "teren usług handlu detalicznego"),
+        ("1POG-1SU", "dodatkowy", "KPT-MPZP-ZP", "teren zieleni urządzonej"),
+    ]

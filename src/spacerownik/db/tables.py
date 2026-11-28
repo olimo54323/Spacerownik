@@ -14,7 +14,8 @@ class TableSpec:
     schema: str
     name: str
     columns: tuple[str, ...]
-    geometry_column: str
+    # None dla tabeli bez geometrii (np. profile stref)
+    geometry_column: str | None
 
     @property
     def identifier(self) -> sql.Identifier:
@@ -135,4 +136,12 @@ MIEJSCOWOSC = TableSpec(
     "miejscowosc",
     ("id_miejscowosci", "nazwa_miejscowosci", "id_gminy", "aktualnosc", "pobrano", "geom"),
     "geom",
+)
+
+# Profile funkcjonalne stref planu ogólnego (nie ma ich w GeoBench); powiązane ze strefą przez akt i lokalny_id
+STREFA_PROFIL = TableSpec(
+    "spacerownik",
+    "strefa_profil",
+    ("akt_planowania_oid", "strefa_lokalny_id", "rodzaj", "kod", "nazwa"),
+    None,
 )

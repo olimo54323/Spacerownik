@@ -1,4 +1,5 @@
-"""Endpointy mapy: wyszukiwanie, działka i budynek w punkcie, szczegóły działki, stan danych.
+"""Endpointy mapy: wyszukiwanie, działka i budynek w punkcie, szczegóły działki, strefa i regulacja planu,
+stan danych, kafelki.
 
 Cienka warstwa nad `spacerownik.queries`: walidacja parametrów, połączenie z puli, 404 dla braku obiektu.
 Niedostępną bazę (`PoolTimeout`, `psycopg.OperationalError`) zamienia na 503 obsługa błędów w `app.py`.
@@ -6,15 +7,15 @@ Współrzędne `lon`/`lat` i geometrie GeoJSON są w WGS 84 (EPSG:4326).
 """
 
 from collections.abc import Callable
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
 from psycopg_pool import ConnectionPool
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from spacerownik.api.deps import DB_TIMEOUT_S, get_pool
-from spacerownik.queries import buildings, parcels, search, status, tiles
+from spacerownik.queries import buildings, dictionaries, filters, parcels, plan, search, status, tiles
 
 router = APIRouter(prefix="/api", tags=["map"])
 
@@ -31,7 +32,7 @@ class _FromQuery(BaseModel):
 
 
 class SearchResultResponse(_FromQuery):
-    """Dopasowanie wyszukiwania: adres albo działka z punktem do przybliżenia mapy."""
+    """Dopasowanie wyszukiwania: adres, działka, budynek, strefa albo regulacja z punktem do przybliżenia mapy."""
 
     kind: str
     label: str
@@ -40,6 +41,7 @@ class SearchResultResponse(_FromQuery):
     lat: float
     id_dzialki: str | None = None
     id_budynku: str | None = None
+    symbol: str | None = None
 
 
 class ParcelResponse(_FromQuery):
@@ -73,6 +75,9 @@ class ZonePartResponse(_FromQuery):
     min_udzial_powierzchni_biologicznie_czynnej: float | None
     akt_tytul: str
     dane_badawcze: bool
+    lokalny_id: str | None = None
+    profile_podstawowe: list[str] = []
+    profile_dodatkowe: list[str] = []
 
 
 class ParcelRegulationResponse(_FromQuery):
@@ -81,6 +86,7 @@ class ParcelRegulationResponse(_FromQuery):
     nazwa: str | None
     pole_m2: float
     dane_badawcze: bool
+    lokalny_id: str | None = None
 
 
 class ParcelDetailsResponse(_FromQuery):
@@ -98,6 +104,40 @@ class BuildingResponse(_FromQuery):
     data: datetime | None
     pole_m2: float | None
     adresy: list[str]
+    geometry: dict[str, Any] | None
+
+
+class ZoneResponse(_FromQuery):
+    lokalny_id: str
+    oznaczenie: str
+    symbol: str
+    nazwa: str
+    nazwa_alternatywna: str | None
+    maks_nadziemna_intensywnosc_zabudowy: float | None
+    maks_udzial_powierzchni_zabudowy: float | None
+    maks_wysokosc_zabudowy: float | None
+    min_udzial_powierzchni_biologicznie_czynnej: float | None
+    status: str | None
+    obowiazuje_od: date | None
+    pole_m2: float | None
+    akt_tytul: str
+    dane_badawcze: bool
+    geometry: dict[str, Any] | None
+    profile_podstawowe: list[str] = []
+    profile_dodatkowe: list[str] = []
+
+
+class RegulationResponse(_FromQuery):
+    lokalny_id: str
+    rodzaj: str
+    oznaczenie: str
+    symbol: str
+    nazwa: str | None
+    status: str | None
+    obowiazuje_od: date | None
+    pole_m2: float | None
+    akt_tytul: str
+    dane_badawcze: bool
     geometry: dict[str, Any] | None
 
 
@@ -137,10 +177,15 @@ def search_endpoint(
     pool: Pool,
     q: Annotated[str, Query(max_length=200, description="Adres, identyfikator działki albo obręb i numer")],
     limit: Annotated[int, Query(ge=1, le=search.MAX_LIMIT)] = search.DEFAULT_LIMIT,
+    kind: Annotated[search.SearchKind | None, Query(description="Rodzaj obiektów; brak – adres albo działka")] = None,
 ) -> list[search.SearchResult]:
-    """Adresy (bez względu na wielkość liter i polskie znaki, z budynkiem i działką) albo działki
-    po identyfikatorze lub obrębie i numerze. Zapytanie krótsze niż 2 znaki daje pustą listę."""
-    return _query(pool, search.search, q, limit)
+    """Bez `kind`: adresy (bez względu na wielkość liter i polskie znaki, z budynkiem i działką) albo działki
+    po identyfikatorze lub obrębie i numerze. Z `kind`: `adres`, `dzialka` (także sam numer we wszystkich
+    obrębach), `budynek` (identyfikator albo adres) albo `pog` (oznaczenie, symbol lub nazwa strefy
+    i regulacji). Zapytanie krótsze niż 2 znaki daje pustą listę (poza numerem działki)."""
+    if kind is None:
+        return _query(pool, search.search, q, limit)
+    return _query(pool, search.search_kind, kind, q, limit)
 
 
 @router.get("/parcels/at", response_model=ParcelResponse, summary="Działka w punkcie", responses=NOT_FOUND)
@@ -170,6 +215,147 @@ def building(
 ) -> buildings.Building:
     """Budynek o podanym identyfikatorze z adresami w obrysie."""
     return _found(_query(pool, buildings.building, id), f"budynku {id}")
+
+
+PlanId = Annotated[str, Query(max_length=255, description="Identyfikator lokalny z planu, np. 1POG-1SU")]
+
+
+@router.get("/zone", response_model=ZoneResponse, summary="Strefa planu ogólnego", responses=NOT_FOUND)
+def zone(pool: Pool, id: PlanId) -> plan.Zone:
+    """Strefa planistyczna z parametrami zabudowy, polem, aktem i obrysem. Pole `dane_badawcze` oznacza plan
+    nieobowiązujący, który nie jest stanem prawnym."""
+    return _found(_query(pool, plan.zone, id), f"strefy {id}")
+
+
+@router.get("/regulation", response_model=RegulationResponse, summary="Regulacja planu ogólnego", responses=NOT_FOUND)
+def regulation(pool: Pool, id: PlanId) -> plan.Regulation:
+    """Regulacja planu (np. obszar uzupełnienia zabudowy) z polem, aktem i obrysem."""
+    return _found(_query(pool, plan.regulation, id), f"regulacji {id}")
+
+
+# --- wyszukiwanie szczegółowe i listy wartości pól ---
+
+
+class _Filter(BaseModel):
+    # Nieznany parametr jest błędem: literówka w nazwie pola nie może po cichu pominąć warunku
+    model_config = ConfigDict(extra="forbid")
+
+    limit: int = Field(filters.DEFAULT_LIMIT, ge=1, le=search.MAX_LIMIT)
+
+
+class AddressFilterQuery(_Filter):
+    miejscowosc: str | None = Field(None, max_length=20, description="Identyfikator miejscowości (SIMC)")
+    ulica: str | None = Field(None, max_length=200, description="Nazwa ulicy albo jej fragment")
+    numer: str | None = Field(None, max_length=50, description="Numer porządkowy albo jego początek")
+
+
+class ParcelFilterQuery(_Filter):
+    id: str | None = Field(None, max_length=250, description="Początek identyfikatora działki")
+    jednostka: str | None = Field(None, max_length=50, description="Jednostka ewidencyjna, np. 246401_1")
+    obreb: str | None = Field(None, max_length=50, description="Numer obrębu, np. 0095")
+    numer: str | None = Field(None, max_length=50, description="Numer działki; bez ułamka także działki podzielone")
+
+
+class BuildingFilterQuery(_Filter):
+    id: str | None = Field(None, max_length=200, description="Początek identyfikatora budynku")
+    jednostka: str | None = Field(None, max_length=50)
+    obreb: str | None = Field(None, max_length=50)
+    numer: str | None = Field(None, max_length=50, description="Numer budynku w obrębie z identyfikatora")
+    ulica: str | None = Field(None, max_length=200, description="Ulica adresu budynku albo jej fragment")
+    numer_adresu: str | None = Field(None, max_length=50, description="Numer porządkowy adresu albo jego początek")
+
+
+class PlanFilterQuery(_Filter):
+    obiekt: filters.PlanObject = filters.PlanObject.STREFA
+    oznaczenie: str | None = Field(None, max_length=100, description="Początek oznaczenia, np. 1S")
+    symbol: str | None = Field(None, max_length=10, description="Symbol strefy, np. SU")
+    profil_podstawowy: str | None = Field(None, max_length=50, description="Kod profilu, np. KPT-MPZP-U")
+    profil_dodatkowy: str | None = Field(None, max_length=50)
+    wysokosc_od: float | None = Field(None, ge=0, description="Maks. wysokość zabudowy strefy (m), od")
+    wysokosc_do: float | None = Field(None, ge=0)
+    intensywnosc_od: float | None = Field(None, ge=0, description="Maks. nadziemna intensywność zabudowy, od")
+    intensywnosc_do: float | None = Field(None, ge=0)
+    zabudowa_od: float | None = Field(None, ge=0, le=100, description="Maks. udział powierzchni zabudowy (%), od")
+    zabudowa_do: float | None = Field(None, ge=0, le=100)
+    pbc_od: float | None = Field(None, ge=0, le=100, description="Min. udział powierzchni biologicznie czynnej (%)")
+    pbc_do: float | None = Field(None, ge=0, le=100)
+    rodzaj: str | None = Field(None, max_length=100, description="Rodzaj regulacji (obiekt=regulacja)")
+
+
+def _where[T](cls: Callable[..., T], query: _Filter) -> T:
+    return cls(**query.model_dump(exclude={"limit"}))
+
+
+FILTER_RESPONSES = {422: {"description": "Nieznany parametr albo wartość poza zakresem"}, 503: NOT_FOUND[503]}
+
+
+@router.get(
+    "/search/adres",
+    response_model=list[SearchResultResponse],
+    summary="Wyszukiwanie szczegółowe adresu",
+    responses=FILTER_RESPONSES,
+)
+def search_addresses(pool: Pool, query: Annotated[AddressFilterQuery, Query()]) -> list[search.SearchResult]:
+    """Punkty adresowe po miejscowości, ulicy (także fragment, bez polskich znaków) i numerze; pola łączy AND,
+    a zapytanie bez pól daje pustą listę."""
+    return _query(pool, filters.addresses, _where(filters.AddressFilter, query), query.limit)
+
+
+@router.get(
+    "/search/dzialka",
+    response_model=list[SearchResultResponse],
+    summary="Wyszukiwanie szczegółowe działki",
+    responses=FILTER_RESPONSES,
+)
+def search_parcels(pool: Pool, query: Annotated[ParcelFilterQuery, Query()]) -> list[search.SearchResult]:
+    """Działki po początku identyfikatora, jednostce ewidencyjnej, obrębie i numerze; pola łączy AND."""
+    return _query(pool, filters.parcels, _where(filters.ParcelFilter, query), query.limit)
+
+
+@router.get(
+    "/search/budynek",
+    response_model=list[SearchResultResponse],
+    summary="Wyszukiwanie szczegółowe budynku",
+    responses=FILTER_RESPONSES,
+)
+def search_buildings(pool: Pool, query: Annotated[BuildingFilterQuery, Query()]) -> list[search.SearchResult]:
+    """Budynki po identyfikatorze (początek, jednostka, obręb, numer) i adresie; pola łączy AND."""
+    return _query(pool, filters.buildings, _where(filters.BuildingFilter, query), query.limit)
+
+
+@router.get(
+    "/search/pog",
+    response_model=list[SearchResultResponse],
+    summary="Wyszukiwanie szczegółowe w planie ogólnym",
+    responses=FILTER_RESPONSES,
+)
+def search_plan(pool: Pool, query: Annotated[PlanFilterQuery, Query()]) -> list[search.SearchResult]:
+    """Strefy po symbolu, profilach funkcjonalnych i zakresach parametrów zabudowy (od–do, włącznie; strefa
+    bez wartości parametru nie spełnia zakresu) albo regulacje po rodzaju (`obiekt=regulacja`); oba po początku
+    oznaczenia. Pola łączy AND."""
+    return _query(pool, filters.plan_objects, _where(filters.PlanFilter, query), query.limit)
+
+
+class DictionaryEntryResponse(_FromQuery):
+    value: str
+    label: str
+    count: int
+
+
+@router.get(
+    "/dictionary/{name}",
+    response_model=list[DictionaryEntryResponse],
+    summary="Lista wartości pola wyszukiwania",
+    responses=FILTER_RESPONSES,
+)
+def dictionary(
+    pool: Pool,
+    name: dictionaries.Dictionary,
+    parent: Annotated[str | None, Query(max_length=50, description="Miejscowość (ulice), jednostka (obręby)")] = None,
+) -> list[dictionaries.DictionaryEntry]:
+    """Wartości z liczbą obiektów: miejscowości, ulice, jednostki, obręby, symbole stref, profile podstawowe
+    i dodatkowe, rodzaje regulacji."""
+    return _query(pool, dictionaries.entries, name, parent)
 
 
 @router.get("/data/status", response_model=DataStatusResponse, summary="Stan danych", responses={503: NOT_FOUND[503]})

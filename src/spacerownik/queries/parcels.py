@@ -1,6 +1,6 @@
 """Działka w punkcie mapy i szczegóły działki: budynki, części według stref planu ogólnego i regulacje."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
 
@@ -8,6 +8,7 @@ import psycopg
 from psycopg.rows import class_row
 
 from spacerownik.queries import POINT_2180, geojson
+from spacerownik.queries.plan import zone_profiles
 
 # Części działki mniejsze niż to pole (m²) to styki granic i niedokładności rysunku, nie fragment strefy
 MIN_PART_AREA_M2 = 0.5
@@ -54,6 +55,11 @@ class ZonePart:
     akt_tytul: str
     # Plan nieobowiązujący, wyłącznie dane badawcze – interfejs musi to pokazać
     dane_badawcze: bool
+    # Identyfikator lokalny strefy (panel strefy: /api/zone)
+    lokalny_id: str | None = None
+    # Nazwy profili funkcjonalnych strefy
+    profile_podstawowe: list[str] = field(default_factory=list)
+    profile_dodatkowe: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -65,6 +71,7 @@ class ParcelRegulation:
     nazwa: str | None
     pole_m2: float
     dane_badawcze: bool
+    lokalny_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -121,11 +128,12 @@ def parcel_details(conn: psycopg.Connection, id_dzialki: str) -> ParcelDetails |
 
     with conn.cursor(row_factory=class_row(ZonePart)) as cursor:
         zones = cursor.execute(
-            """
+            f"""
             SELECT s.oznaczenie, s.symbol, s.nazwa, part.pole_m2, part.pole_m2 / ST_Area(d.geom) AS udzial,
                    s.maks_nadziemna_intensywnosc_zabudowy, s.maks_udzial_powierzchni_zabudowy,
                    s.maks_wysokosc_zabudowy, s.min_udzial_powierzchni_biologicznie_czynnej,
-                   a.tytul AS akt_tytul, a.dane_badawcze
+                   a.tytul AS akt_tytul, a.dane_badawcze, s.lokalny_id,
+                   {zone_profiles("s")}
             FROM public.dzialka d
             JOIN public.strefa_planistyczna s ON ST_Intersects(s.geom, d.geom)
             JOIN public.akt_planowania a ON a.oid = s.akt_planowania_oid
@@ -139,7 +147,7 @@ def parcel_details(conn: psycopg.Connection, id_dzialki: str) -> ParcelDetails |
     with conn.cursor(row_factory=class_row(ParcelRegulation)) as cursor:
         regulations = cursor.execute(
             """
-            SELECT r.rodzaj, r.oznaczenie, r.nazwa, part.pole_m2, a.dane_badawcze
+            SELECT r.rodzaj, r.oznaczenie, r.nazwa, part.pole_m2, a.dane_badawcze, r.lokalny_id
             FROM public.dzialka d
             JOIN public.regulacja r ON ST_Intersects(r.geom, d.geom)
             JOIN public.akt_planowania a ON a.oid = r.akt_planowania_oid

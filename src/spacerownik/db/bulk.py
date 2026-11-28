@@ -14,7 +14,7 @@ import shapely
 from psycopg import sql
 from shapely.geometry.base import BaseGeometry
 
-from spacerownik.db.tables import AKT_PLANOWANIA, REGULACJA, STREFA_PLANISTYCZNA, TableSpec
+from spacerownik.db.tables import AKT_PLANOWANIA, REGULACJA, STREFA_PLANISTYCZNA, STREFA_PROFIL, TableSpec
 from spacerownik.importers.crs import TARGET_EPSG
 from spacerownik.importers.plan import PlanData
 
@@ -78,7 +78,7 @@ def replace_table(
 def replace_plan(conn: psycopg.Connection, plan: PlanData) -> int:
     """Zapisuje akt planowania ze strefami i regulacjami, zastępując ten sam akt z poprzedniego importu.
 
-    Strefy i regulacje poprzedniej wersji aktu usuwa kaskada klucza obcego; inne akty zostają.
+    Strefy, regulacje i profile stref poprzedniej wersji aktu usuwa kaskada klucza obcego; inne akty zostają.
     Zwraca liczbę zapisanych wierszy (akt, strefy i regulacje).
     """
     akt = plan.akt
@@ -104,4 +104,6 @@ def replace_plan(conn: psycopg.Connection, plan: PlanData) -> int:
             drop_spatial_index(conn, table)
             count += copy_rows(conn, table, rows, constants)
             create_spatial_index(conn, table)
+        # Profile stref: wiersze pomocnicze, poza liczbą obiektów planu w raporcie
+        copy_rows(conn, STREFA_PROFIL, plan.profile, constants)
     return count

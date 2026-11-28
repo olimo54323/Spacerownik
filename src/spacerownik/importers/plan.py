@@ -1,5 +1,5 @@
 """Zamiana obiektów planu ogólnego gminy (GML, schemat APP 2.0) na wiersze tabel akt_planowania,
-strefa_planistyczna i regulacja.
+strefa_planistyczna i regulacja oraz profili funkcjonalnych stref (spacerownik.strefa_profil, poza GeoBench).
 
 Plik zawiera dokładnie jeden akt planowania; strefy i regulacje (OUZ, OZS) muszą do niego należeć, a ich oznaczenia
 są unikalne w obrębie aktu. Dokumenty formalne są pomijane i liczone w raporcie. Kody list kodowych pochodzą
@@ -52,6 +52,10 @@ RODZAJE_STREF = (
 _RODZAJ_BY_CODE = {rodzaj.lower(): rodzaj for rodzaj in RODZAJE_STREF}
 
 
+# Profile funkcjonalne strefy (pola powtarzalne APP) i ich rodzaj w tabeli spacerownik.strefa_profil
+PROFILE_FIELDS = (("podstawowy", "profilPodstawowy"), ("dodatkowy", "profilDodatkowy"))
+
+
 class PlanError(ValueError):
     """Plik nie daje się zaimportować jako całość (brak aktu planowania albo więcej niż jeden)."""
 
@@ -72,8 +76,24 @@ class AktPlanowania:
 
 
 @dataclass
+class ProfilStrefy:
+    """Wiersz tabeli spacerownik.strefa_profil bez klucza aktu: profil funkcjonalny strefy z ontologii KPT."""
+
+    strefa_lokalny_id: str
+    # "podstawowy" albo "dodatkowy"
+    rodzaj: str
+    # Końcówka odnośnika, np. KPT-MPZP-U
+    kod: str
+    # xlink:title, np. "teren usług"
+    nazwa: str | None
+
+
+@dataclass
 class StrefaPlanistyczna:
-    """Wiersz tabeli strefa_planistyczna bez klucza aktu (nadaje go zapis do bazy)."""
+    """Wiersz tabeli strefa_planistyczna bez klucza aktu (nadaje go zapis do bazy).
+
+    `profile` nie jest kolumną tej tabeli – profile zapisuje się do spacerownik.strefa_profil.
+    """
 
     oznaczenie: str
     lokalny_id: str
@@ -89,6 +109,7 @@ class StrefaPlanistyczna:
     obowiazuje_od: date | None
     poczatek_wersji_obiektu: datetime | None
     geom: MultiPolygon | None
+    profile: list[ProfilStrefy] = field(default_factory=list)
 
 
 @dataclass
@@ -115,6 +136,11 @@ class PlanData:
     akt: AktPlanowania
     strefy: list[StrefaPlanistyczna] = field(default_factory=list)
     regulacje: list[Regulacja] = field(default_factory=list)
+
+    @property
+    def profile(self) -> list[ProfilStrefy]:
+        """Profile funkcjonalne przyjętych stref."""
+        return [profil for strefa in self.strefy for profil in strefa.profile]
 
 
 def read_plan(
@@ -190,7 +216,23 @@ def map_strefa(record: FeatureRecord, axis_order: AxisOrder) -> MappedFeature[St
         poczatek_wersji_obiektu=utc_datetime(record, "poczatekWersjiObiektu"),
         geom=geometry.geometry,
     )
+    strefa.profile = _profile(record, strefa.lokalny_id)
     return MappedFeature(strefa, geometry.status, geometry.reason, geometry.arc_count)
+
+
+def _profile(record: FeatureRecord, lokalny_id: str) -> list[ProfilStrefy]:
+    """Profile podstawowe i dodatkowe strefy; kod z końcówki xlink:href po "#" lub "/", powtórzenia pomijane."""
+    profile: list[ProfilStrefy] = []
+    seen: set[tuple[str, str]] = set()
+    for rodzaj, name in PROFILE_FIELDS:
+        for prop in record.find_all(name):
+            href = (prop.href or "").strip().rstrip("/")
+            kod = href[max(href.rfind("/"), href.rfind("#")) + 1 :]
+            if not kod or (rodzaj, kod) in seen:
+                continue
+            seen.add((rodzaj, kod))
+            profile.append(ProfilStrefy(lokalny_id, rodzaj, kod, prop.title))
+    return profile
 
 
 def map_regulacja(record: FeatureRecord, axis_order: AxisOrder) -> MappedFeature[Regulacja]:

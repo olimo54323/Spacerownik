@@ -16,12 +16,13 @@ from spacerownik.db.tables import (
     MIEJSCOWOSC,
     REGULACJA,
     STREFA_PLANISTYCZNA,
+    STREFA_PROFIL,
 )
 from spacerownik.importers.crs import AxisOrder
 from spacerownik.importers.egib import Budynek, Dzialka
 from spacerownik.importers.emuia import AdresPunkt, Miejscowosc
 from spacerownik.importers.load import TABLES, load_wfs_layer
-from spacerownik.importers.plan import AktPlanowania, Regulacja, StrefaPlanistyczna
+from spacerownik.importers.plan import AktPlanowania, ProfilStrefy, Regulacja, StrefaPlanistyczna
 from spacerownik.importers.sources import WfsLayer, WfsSource, WfsTarget
 from spacerownik.importers.wfs_cache import CacheIncompleteError, WfsCache
 
@@ -69,14 +70,17 @@ def test_row_takes_columns_in_order_and_constants_first():
         (AKT_PLANOWANIA, AktPlanowania, set()),
         (STREFA_PLANISTYCZNA, StrefaPlanistyczna, {"akt_planowania_oid"}),
         (REGULACJA, Regulacja, {"akt_planowania_oid"}),
+        (STREFA_PROFIL, ProfilStrefy, {"akt_planowania_oid"}),
     ],
 )
 def test_table_columns_are_row_fields_and_import_constants(table, row_type, constants):
-    fields = {field.name for field in dataclasses.fields(row_type)}
+    # Pola zapisywane do innej tabeli: profile strefy trafiają do spacerownik.strefa_profil
+    other_table = {"profile"}
+    fields = {field.name for field in dataclasses.fields(row_type)} - other_table
 
     assert set(table.columns) == fields | constants
     assert len(table.columns) == len(set(table.columns))
-    assert table.geometry_column in table.columns
+    assert table.geometry_column is None or table.geometry_column in table.columns
 
 
 def test_every_wfs_target_has_table():
