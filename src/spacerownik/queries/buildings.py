@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from datetime import datetime
+from decimal import Decimal
 
 import psycopg
 from psycopg.rows import class_row
@@ -32,11 +33,19 @@ class Building:
     # Adresy z punktów leżących w obrysie, np. "Testowa 1"
     adresy: list[str]
     geometry: dict | None
+    # Wysokość z tabeli spacerownik.budynek_wysokosc i jej źródło: "lod1" (bryła) albo "domyslna" (mediana rodzaju);
+    # None, gdy wysokości nie przeliczono po imporcie budynków
+    wysokosc_m: Decimal | None = None
+    zrodlo_wysokosci: str | None = None
 
+
+# Kolumny wysokości budynku b ze złączenia LEFT JOIN z tabelą spacerownik.budynek_wysokosc (alias w)
+HEIGHT_COLUMNS = "w.wysokosc_m, w.zrodlo AS zrodlo_wysokosci"
+HEIGHT_JOIN = "LEFT JOIN spacerownik.budynek_wysokosc w ON w.id_budynku = b.id_budynku"
 
 _BUILDING_COLUMNS = f"""
     b.id_budynku, b.rodzaj, b.kondygnacje_nadziemne, b.kondygnacje_podziemne, b.data,
-    ST_Area(b.geom) AS pole_m2,
+    ST_Area(b.geom) AS pole_m2, {HEIGHT_COLUMNS},
     ARRAY(
         SELECT concat_ws(' ', a.nazwa_ulicy, a.numer_porzadkowy)
         FROM spacerownik.adres_punkt a
@@ -51,7 +60,7 @@ def building_at(conn: psycopg.Connection, lon: float, lat: float) -> Building | 
     """Budynek, którego obrys zawiera punkt (kliknięcie na mapie); None, gdy w punkcie nie ma budynku."""
     query = f"""
         SELECT {_BUILDING_COLUMNS}
-        FROM public.budynek b
+        FROM public.budynek b {HEIGHT_JOIN}
         WHERE ST_Contains(b.geom, {POINT_2180})
         ORDER BY ST_Area(b.geom)
         LIMIT 1
@@ -62,7 +71,7 @@ def building_at(conn: psycopg.Connection, lon: float, lat: float) -> Building | 
 
 def building(conn: psycopg.Connection, id_budynku: str) -> Building | None:
     """Budynek o podanym identyfikatorze EGiB."""
-    query = f"SELECT {_BUILDING_COLUMNS} FROM public.budynek b WHERE b.id_budynku = %(id)s"
+    query = f"SELECT {_BUILDING_COLUMNS} FROM public.budynek b {HEIGHT_JOIN} WHERE b.id_budynku = %(id)s"
     with conn.cursor(row_factory=class_row(Building)) as cursor:
         return cursor.execute(query, {"id": id_budynku}).fetchone()
 

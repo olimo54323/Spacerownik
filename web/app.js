@@ -44,6 +44,12 @@ const ZONES = {
 };
 const ZONE_DEFAULT_COLOR = "#cccccc";
 
+// Źródła wysokości budynku jak w spacerownik.budynek_wysokosc (kolumna zrodlo)
+const HEIGHT_SOURCES = {
+  lod1: "model 3D LoD1 (GUGiK)",
+  domyslna: "szacowana – mediana budynków tego rodzaju",
+};
+
 const RESEARCH_DATA_WARNING =
   "Plan ogólny w bazie jest nieobowiązujący (dane badawcze) – nie jest stanem prawnym.";
 
@@ -110,6 +116,8 @@ const number = (value, digits = 0) =>
     ? "—"
     : value.toLocaleString("pl-PL", { minimumFractionDigits: digits, maximumFractionDigits: digits });
 const area = (value) => (value === null || value === undefined ? "—" : `${number(value, value < 100 ? 1 : 0)} m²`);
+const height = (value) => (value === null || value === undefined ? "—" : `${number(value, 2)} m`);
+const heightSource = (value) => HEIGHT_SOURCES[value] ?? "—";
 const percent = (value) => `${number(value * 100, 1)}%`;
 const date = (value) => (value ? new Date(value).toLocaleDateString("pl-PL") : "—");
 // Nazwy z list kodowych planu (np. ObszarUzupelnieniaZabudowy) rozdzielone na słowa
@@ -370,6 +378,9 @@ function parcelContent(details, { address, fit = false } = {}) {
             el("a", { onclick: () => showBuilding(b.id_budynku, { parcelId: parcel.id_dzialki, address }) }, b.id_budynku),
             ` – ${area(b.pole_m2)}`,
             b.kondygnacje_nadziemne ? `, kondygnacje: ${b.kondygnacje_nadziemne}` : "",
+            b.wysokosc_m === null || b.wysokosc_m === undefined
+              ? ""
+              : `, wysokość: ${height(b.wysokosc_m)}${b.zrodlo_wysokosci === "domyslna" ? " (szacowana)" : ""}`,
           ),
         ))
       : el("p", { class: "muted" }, "Brak budynków na działce."),
@@ -404,6 +415,8 @@ function showBuilding(id, { lngLat, parcelId, address } = {}) {
         ["Rodzaj (kod KŚT)", building.rodzaj],
         ["Kondygnacje nadziemne", building.kondygnacje_nadziemne],
         ["Kondygnacje podziemne", building.kondygnacje_podziemne],
+        ["Wysokość", height(building.wysokosc_m)],
+        ["Źródło wysokości", heightSource(building.zrodlo_wysokosci)],
         ["Pole obrysu", area(building.pole_m2)],
         ["Data danych EGiB", date(building.data)],
       ]),

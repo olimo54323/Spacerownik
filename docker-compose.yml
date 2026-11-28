@@ -16,6 +16,8 @@ services:
       SPACEROWNIK_PLAN_FILE: ${SPACEROWNIK_PLAN_FILE:-}
       # Katalog cache WFS zasilenia; CI wskazuje osobny katalog z próbkami
       SPACEROWNIK_CACHE_DIR: ${SPACEROWNIK_CACHE_DIR:-data/cache}
+      # Katalog paczki LoD1 (pobieranej przy zasileniu, gdy jej brak) albo arkuszy .gml; CI wskazuje katalog z próbką
+      SPACEROWNIK_CITYGML_DIR: ${SPACEROWNIK_CITYGML_DIR:-data/citygml}
     ports:
       - "${APP_PORT:-8000}:8000"
     volumes:

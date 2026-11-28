@@ -1,8 +1,9 @@
 """Test e2e inicjalnego zasilenia: POST /api/import/initial w aplikacji z Docker Compose zasila pustą bazę próbkami.
 
 Próbki leżą w cache pod nazwami prawdziwych źródeł z sources.toml (manifesty zbudowane z tej konfiguracji), więc
-zasilenie przechodzi bez sieci. Aplikacja musi czytać cache i plan z katalogu tego testu:
-SPACEROWNIK_CACHE_DIR=data/e2e/initial/cache i SPACEROWNIK_PLAN_FILE=data/e2e/initial/plan_ogolny.gml w .env.
+zasilenie przechodzi bez sieci. Aplikacja musi czytać cache, plan i arkusz LoD1 z katalogu tego testu:
+SPACEROWNIK_CACHE_DIR=data/e2e/initial/cache, SPACEROWNIK_PLAN_FILE=data/e2e/initial/plan_ogolny.gml
+i SPACEROWNIK_CITYGML_DIR=data/e2e/initial/citygml w .env (arkusz z próbki zamiast pobierania paczki GUGiK).
 Wymaga pustej bazy, dlatego działa tylko przy SPACEROWNIK_E2E_INITIAL=1 (w CI, przed testem importu).
 """
 
@@ -71,7 +72,7 @@ def _wait_for_app() -> None:
 
 @pytest.fixture(scope="module")
 def prepared_cache() -> None:
-    """Cache próbek dla wszystkich warstw z sources.toml i plik planu w katalogu zasilenia."""
+    """Cache próbek dla wszystkich warstw z sources.toml, plik planu i arkusz LoD1 w katalogu zasilenia."""
     _wait_for_app()
     sources = load_sources(ROOT / "sources.toml")
     cache = WfsCache(INITIAL_DIR / "cache")
@@ -91,6 +92,9 @@ def prepared_cache() -> None:
             cache.write_manifest(source, layer, manifest)
             shutil.copyfile(SAMPLES / file_name, cache.page_path(source, layer, 0))
     shutil.copyfile(SAMPLES / "plan_ogolny.gml", INITIAL_DIR / "plan_ogolny.gml")
+    # Arkusz w katalogu LoD1: zasilenie importuje katalog i nie pobiera paczki z adresu w sources.toml
+    (INITIAL_DIR / "citygml").mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(SAMPLES / "citygml_lod1.gml", INITIAL_DIR / "citygml" / "citygml_lod1.gml")
 
 
 def _wait_for_end() -> dict:
@@ -118,6 +122,9 @@ def test_initial_import_fills_empty_database_from_cache(prepared_cache):
         "powiat-2464/budynki": 3,
         "emuia-2464011/punkty_adresowe": 2,
         "emuia-2464011/miejscowosci": 1,
+        "citygml citygml": 4,
+        # Każdy budynek EGiB dostaje wysokość: z bryły LoD1 albo domyślną
+        "wysokości budynków": 3,
         "plan plan_ogolny.gml": 4,
     }
 
@@ -131,4 +138,8 @@ def test_second_start_is_refused_and_data_is_in_database(prepared_cache):
             "SELECT (SELECT count(*) FROM dzialka), (SELECT count(*) FROM budynek),"
             " (SELECT count(*) FROM spacerownik.adres_punkt), (SELECT count(*) FROM strefa_planistyczna)"
         ).fetchone()
+        heights = conn.execute(
+            "SELECT zrodlo, count(*) FROM spacerownik.budynek_wysokosc GROUP BY zrodlo ORDER BY zrodlo"
+        ).fetchall()
     assert counts == (3, 3, 2, 2)
+    assert heights == [("domyslna", 1), ("lod1", 2)]

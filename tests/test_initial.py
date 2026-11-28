@@ -1,6 +1,9 @@
 """Testy przebiegu inicjalnego zasilenia bazy bez bazy i sieci: kroki bazodanowe podmienione, usługa WFS atrapą."""
 
+import io
+import shutil
 import threading
+import zipfile
 from contextlib import nullcontext
 from pathlib import Path
 
@@ -8,9 +11,11 @@ import httpx2
 import psycopg
 import pytest
 
+from spacerownik.db.heights import HeightSummary
 from spacerownik.importers import initial
 from spacerownik.importers.crs import AxisOrder
 from spacerownik.importers.initial import (
+    HEIGHTS_STEP,
     NOT_EMPTY_MESSAGE,
     ImportStatus,
     InitialImportConfig,
@@ -20,7 +25,10 @@ from spacerownik.importers.initial import (
 )
 from spacerownik.importers.report import ImportReport
 
-PLAN = Path(__file__).parent / "data" / "plan_ogolny.gml"
+DATA = Path(__file__).parent / "data"
+PLAN = DATA / "plan_ogolny.gml"
+CITYGML_SHEET = DATA / "citygml_lod1.gml"
+CITYGML_URL = "https://example.com/LOD1/2464.zip"
 SOURCES = """
 [[wfs]]
 name = "test"
@@ -46,12 +54,16 @@ axis_order = "north_east"
 
 
 class FakeService:
-    """Atrapa usługi WFS: 5 obiektów warstwy z żądania; liczy żądania."""
+    """Atrapa usługi WFS (5 obiektów warstwy z żądania) i serwera paczki LoD1 (ZIP z arkuszem próbki); liczy żądania."""
 
     def __init__(self) -> None:
         self.requests = 0
+        self.packages = 0
 
     def __call__(self, request: httpx2.Request) -> httpx2.Response:
+        if str(request.url) == CITYGML_URL:
+            self.packages += 1
+            return httpx2.Response(200, content=_citygml_zip())
         self.requests += 1
         type_name = request.url.params["TYPENAMES"].partition(":")[2]
         start, count = int(request.url.params["STARTINDEX"]), int(request.url.params["COUNT"])
@@ -68,17 +80,29 @@ class FakeService:
         return lambda: httpx2.AsyncClient(transport=httpx2.MockTransport(self))
 
 
+def _citygml_zip() -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as package:
+        package.write(CITYGML_SHEET, "2464_arkusz.gml")
+    return buffer.getvalue()
+
+
 class FakeDatabase:
-    """Podmienione kroki bazodanowe: blokada, sprawdzenie pustej bazy i zapis warstw oraz planu."""
+    """Podmienione kroki bazodanowe: blokada, sprawdzenie pustej bazy, zapis warstw, brył LoD1, wysokości i planu."""
 
     def __init__(self, monkeypatch, *, empty: bool = True, locked: bool = True) -> None:
         self.loaded: list[str] = []
         self.plans: list[tuple] = []
+        self.citygml: list[tuple] = []
+        # Kolejność kroków zapisu w przebiegu
+        self.steps: list[str] = []
         self.unlocked = 0
         monkeypatch.setattr(initial, "try_lock", lambda conn: locked)
         monkeypatch.setattr(initial, "unlock", self._unlock)
         monkeypatch.setattr(initial, "is_database_empty", lambda conn: empty)
         monkeypatch.setattr(initial, "load_wfs_layer", self.load_wfs_layer)
+        monkeypatch.setattr(initial, "load_citygml", self.load_citygml)
+        monkeypatch.setattr(initial, "refresh_building_heights", self.refresh_building_heights)
         monkeypatch.setattr(initial, "load_plan", self.load_plan)
 
     def _unlock(self, conn) -> None:
@@ -88,10 +112,23 @@ class FakeDatabase:
         # Import czyta cache, więc musi być kompletny (pobrany wcześniej w tym przebiegu albo wcześniej)
         assert cache.is_complete(source, layer)
         self.loaded.append(layer.name)
+        self.steps.append(layer.name)
         return ImportReport(read=5, saved=5)
+
+    def load_citygml(self, conn, path, axis_order) -> ImportReport:
+        # Import czyta paczkę albo katalog, więc muszą już być na dysku
+        assert path.exists()
+        self.citygml.append((path, axis_order))
+        self.steps.append("citygml")
+        return ImportReport(read=4, saved=4)
+
+    def refresh_building_heights(self, conn) -> HeightSummary:
+        self.steps.append("wysokosci")
+        return HeightSummary(lod1=3, domyslna=2, duration_s=0.0)
 
     def load_plan(self, conn, path, axis_order, dane_badawcze) -> ImportReport:
         self.plans.append((path, axis_order, dane_badawcze))
+        self.steps.append("plan")
         return ImportReport(read=5, saved=4)
 
 
@@ -126,8 +163,11 @@ def test_missing_layers_are_downloaded_and_complete_cache_is_reused(config, monk
 
     assert first.status is ImportStatus.DONE
     assert service.requests == 2 * (1 + 3)  # na warstwę: liczba obiektów i 3 strony
-    assert [result.name for result in first.results] == ["test/dzialki", "test/budynki"]
+    # Bez sekcji [citygml] nie ma kroku LoD1, ale wysokości (domyślne) są przeliczane zawsze
+    assert [result.name for result in first.results] == ["test/dzialki", "test/budynki", HEIGHTS_STEP]
     assert first.results[0] == StepResult("test/dzialki", read=5, saved=5, rejected=0, warnings=0, duration_s=0.0)
+    assert first.results[-1] == StepResult(HEIGHTS_STEP, read=5, saved=5, rejected=0, warnings=0, duration_s=0.0)
+    assert database.citygml == []
     assert first.started_utc <= first.finished_utc
     assert first.step is None
     assert second.status is ImportStatus.DONE
@@ -145,6 +185,67 @@ def test_plan_file_is_imported_after_layers(config, monkeypatch):
     assert database.plans == [(PLAN, AxisOrder.NORTH_EAST, True)]
     assert snapshot.results[-1].name == "plan plan_ogolny.gml"
     assert snapshot.results[-1].saved == 4
+
+
+def _citygml_config(config: InitialImportConfig, tmp_path: Path, citygml: str) -> InitialImportConfig:
+    """Konfiguracja z sekcją [citygml] w pliku źródeł i planem; katalog LoD1 w tmp_path."""
+    sources = tmp_path / "sources_citygml.toml"
+    sources.write_text(SOURCES + f"\n[citygml]\n{citygml}\n", encoding="utf-8")
+    return InitialImportConfig(sources, config.cache_dir, plan_file=PLAN, citygml_dir=tmp_path / "citygml")
+
+
+def test_missing_citygml_package_is_downloaded_and_imported_before_heights_and_plan(config, monkeypatch, tmp_path):
+    database = FakeDatabase(monkeypatch)
+    service = FakeService()
+    citygml_config = _citygml_config(config, tmp_path, f'axis_order = "east_north"\nurl = "{CITYGML_URL}"')
+
+    first = _run(InitialImportRunner(citygml_config, _connect, service.factory()))
+    # Pobrana paczka i cache zostają: drugi przebieg bez sieci
+    second = _run(InitialImportRunner(citygml_config, _connect, _no_network))
+
+    package = tmp_path / "citygml" / "2464.zip"
+    assert first.status is ImportStatus.DONE, first.message
+    assert second.status is ImportStatus.DONE, second.message
+    assert service.packages == 1
+    assert package.is_file()
+    assert database.citygml == [(package, AxisOrder.EAST_NORTH)] * 2
+    assert database.steps[:5] == ["dzialki", "budynki", "citygml", "wysokosci", "plan"]
+    assert [result.name for result in first.results] == [
+        "test/dzialki",
+        "test/budynki",
+        "citygml 2464.zip",
+        HEIGHTS_STEP,
+        "plan plan_ogolny.gml",
+    ]
+    assert first.results[2].saved == 4
+
+
+def test_citygml_sheets_in_directory_are_imported_without_download(config, monkeypatch, tmp_path):
+    database = FakeDatabase(monkeypatch)
+    (tmp_path / "citygml").mkdir()
+    shutil.copyfile(CITYGML_SHEET, tmp_path / "citygml" / CITYGML_SHEET.name)
+    # Adres paczki jest, ale arkusze w katalogu wystarczą: bez pobierania
+    citygml_config = _citygml_config(config, tmp_path, f'axis_order = "east_north"\nurl = "{CITYGML_URL}"')
+    service = FakeService()
+
+    snapshot = _run(InitialImportRunner(citygml_config, _connect, service.factory()))
+
+    assert snapshot.status is ImportStatus.DONE, snapshot.message
+    assert service.packages == 0
+    assert database.citygml == [(tmp_path / "citygml", AxisOrder.EAST_NORTH)]
+    assert "citygml citygml" in [result.name for result in snapshot.results]
+
+
+def test_citygml_without_sheets_and_url_fails_before_connecting(config, tmp_path):
+    citygml_config = _citygml_config(config, tmp_path, 'axis_order = "east_north"')
+
+    def connect():
+        pytest.fail("Zasilenie nie powinno łączyć się z bazą.")
+
+    snapshot = _run(InitialImportRunner(citygml_config, connect, _no_network))
+
+    assert snapshot.status is ImportStatus.FAILED
+    assert snapshot.message.startswith("Brak arkuszy CityGML w ")
 
 
 def test_database_with_data_is_skipped_without_changes(config, monkeypatch):

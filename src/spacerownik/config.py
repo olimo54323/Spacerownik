@@ -37,6 +37,8 @@ class Settings(BaseSettings):
     plan_dane_badawcze: bool = Field(default=True, validation_alias="SPACEROWNIK_PLAN_DANE_BADAWCZE")
     sources_path: Path = Field(default=Path("sources.toml"), validation_alias="SPACEROWNIK_SOURCES")
     cache_dir: Path = Field(default=Path("data/cache"), validation_alias="SPACEROWNIK_CACHE_DIR")
+    # Katalog paczki LoD1 (pobieranej przy zasileniu, gdy jej brak) albo arkuszy CityGML .gml
+    citygml_dir: Path = Field(default=Path("data/citygml"), validation_alias="SPACEROWNIK_CITYGML_DIR")
     # Interfejs mapy (index.html, app.js, MapLibre w vendor/) serwowany pod "/"; brak katalogu – samo API
     web_dir: Path = Field(default=Path("web"), validation_alias="SPACEROWNIK_WEB_DIR")
 

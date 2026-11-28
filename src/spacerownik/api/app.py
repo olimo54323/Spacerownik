@@ -41,6 +41,7 @@ def create_initial_import(settings: Settings) -> InitialImportRunner:
         cache_dir=settings.cache_dir,
         plan_file=settings.plan_file,
         plan_dane_badawcze=settings.plan_dane_badawcze,
+        citygml_dir=settings.citygml_dir,
     )
     return InitialImportRunner(config, connect=lambda: psycopg.connect(settings.conninfo, autocommit=True))
 

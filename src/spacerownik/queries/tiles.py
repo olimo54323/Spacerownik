@@ -39,7 +39,14 @@ class LayerSpec:
 
 LAYERS = {
     TileLayer.DZIALKI: LayerSpec("public.dzialka", "t.id_dzialki, t.numer_dzialki", min_zoom=14),
-    TileLayer.BUDYNKI: LayerSpec("public.budynek", "t.id_budynku, t.rodzaj, t.kondygnacje_nadziemne", min_zoom=14),
+    # Wysokość i jej źródło (lod1, domyslna) do brył 3D; budynek bez przeliczonej wysokości ma je puste
+    TileLayer.BUDYNKI: LayerSpec(
+        "public.budynek",
+        "t.id_budynku, t.rodzaj, t.kondygnacje_nadziemne,"
+        " w.wysokosc_m::float8 AS wysokosc, w.zrodlo AS zrodlo_wysokosci",
+        min_zoom=14,
+        join="LEFT JOIN spacerownik.budynek_wysokosc w ON w.id_budynku = t.id_budynku",
+    ),
     TileLayer.STREFY: LayerSpec(
         "public.strefa_planistyczna",
         "t.oznaczenie, t.symbol, t.nazwa, t.maks_wysokosc_zabudowy::float8 AS maks_wysokosc_zabudowy, a.dane_badawcze",

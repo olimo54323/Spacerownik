@@ -61,6 +61,9 @@ class ParcelBuildingResponse(_FromQuery):
     rodzaj: str | None
     kondygnacje_nadziemne: int | None
     pole_m2: float | None
+    wysokosc_m: float | None = None
+    # "lod1" (bryła modelu 3D) albo "domyslna" (mediana wysokości budynków tego samego rodzaju)
+    zrodlo_wysokosci: str | None = None
 
 
 class ZonePartResponse(_FromQuery):
@@ -105,6 +108,9 @@ class BuildingResponse(_FromQuery):
     pole_m2: float | None
     adresy: list[str]
     geometry: dict[str, Any] | None
+    wysokosc_m: float | None = None
+    # "lod1" (bryła modelu 3D) albo "domyslna" (mediana wysokości budynków tego samego rodzaju)
+    zrodlo_wysokosci: str | None = None
 
 
 class ZoneResponse(_FromQuery):
@@ -151,6 +157,9 @@ class DataStatusResponse(_FromQuery):
     regulacje: int
     adresy_pobrano: datetime | None
     plan_dane_badawcze: bool | None
+    budynki_lod1: int
+    wysokosci_lod1: int
+    wysokosci_domyslne: int
     # Pusta baza: interfejs proponuje inicjalne zasilenie (POST /api/import/initial)
     empty: bool
 

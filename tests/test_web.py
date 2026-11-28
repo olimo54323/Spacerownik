@@ -7,6 +7,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from spacerownik.api import map as map_api
 from spacerownik.api.app import app, mount_web
 
 WEB = Path(__file__).parents[1] / "web"
@@ -90,3 +91,14 @@ def test_interface_uses_existing_api_endpoints():
     for path in used:
         # Kafelki: w app.js jest tylko przedrostek, dalsza część ścieżki to szablon {layer}/{z}/{x}/{y}
         assert path in paths or any(p.startswith(f"{path}/") for p in paths), path
+
+
+def test_building_panel_shows_height_fields_of_api_and_known_sources():
+    script = (WEB / "app.js").read_text(encoding="utf-8")
+    fields = set(map_api.BuildingResponse.model_fields) & set(map_api.ParcelBuildingResponse.model_fields)
+
+    for field in ("wysokosc_m", "zrodlo_wysokosci"):
+        assert field in fields
+        assert f"building.{field}" in script and f"b.{field}" in script
+    # Źródła wysokości jak w ograniczeniu CHECK tabeli spacerownik.budynek_wysokosc
+    assert re.search(r"lod1: \"", script) and re.search(r"domyslna: \"", script)

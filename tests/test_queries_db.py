@@ -5,6 +5,7 @@ a w budynku leży adres "Testowa 1". Adres "Testowa 53/55" stoi na granicy dzia�
 """
 
 from datetime import UTC, datetime
+from decimal import Decimal
 from pathlib import Path
 
 import psycopg
@@ -87,6 +88,17 @@ def conn(database):
             " VALUES (%s, 'ObszarUzupelnieniaZabudowy', '1OUZ', '1POG-1OUZ', 'OUZ',"
             " ST_Multi(ST_MakeEnvelope(507990, 330015, 508030, 330040, 2180)))",
             (akt_oid,),
+        )
+        # Budynek 1 ma wysokość z bryły LoD1, budynek 2 – domyślną, a budynek 3 – żadnej (nieprzeliczona)
+        connection.execute("TRUNCATE spacerownik.budynek_lod1, spacerownik.budynek_wysokosc")
+        connection.execute(
+            "INSERT INTO spacerownik.budynek_lod1 (id_lod1, wysokosc_m, geom)"
+            " VALUES ('LOD1-A', 6.50, ST_Multi(ST_MakeEnvelope(508005, 330005, 508015, 330015, 2180)))"
+        )
+        connection.execute(
+            "INSERT INTO spacerownik.budynek_wysokosc (id_budynku, wysokosc_m, zrodlo, id_lod1, pokrycie)"
+            " VALUES ('246401_1.9999.1_BUD', 6.50, 'lod1', 'LOD1-A', 1.0),"
+            " ('246401_1.9999.2_BUD', 4.85, 'domyslna', NULL, NULL)"
         )
         yield connection
         connection.rollback()
@@ -171,6 +183,27 @@ def test_building_at_point_lists_its_addresses(conn):
     assert building_at(conn, *_lonlat(conn, 508100, 330100)) is None
 
 
+def test_building_has_height_with_its_source(conn):
+    from_lod1 = building(conn, "246401_1.9999.1_BUD")
+    default = building_at(conn, *_lonlat(conn, 508035, 330005))
+    without_height = building(conn, "246401_1.9999.3_BUD")
+
+    assert (from_lod1.wysokosc_m, from_lod1.zrodlo_wysokosci) == (Decimal("6.50"), "lod1")
+    assert (default.id_budynku, default.wysokosc_m, default.zrodlo_wysokosci) == (
+        "246401_1.9999.2_BUD",
+        Decimal("4.85"),
+        "domyslna",
+    )
+    # Budynek bez przeliczonej wysokości i tak jest zwracany (LEFT JOIN)
+    assert (without_height.wysokosc_m, without_height.zrodlo_wysokosci) == (None, None)
+
+
+def test_parcel_buildings_have_height(conn):
+    [found] = parcel_details(conn, "246401_1.9999.1").buildings
+
+    assert (found.wysokosc_m, found.zrodlo_wysokosci) == (Decimal("6.50"), "lod1")
+
+
 def test_building_for_address_inside_outline_and_nearest(conn):
     assert building_for_address(conn, ADRES_1) == "246401_1.9999.1_BUD"
     # Punkt poza obrysami: najbliższa część budynku 2 jest ok. 12 m dalej
@@ -184,6 +217,7 @@ def test_data_status_counts_objects(conn):
     assert (status.akty, status.strefy, status.regulacje) == (1, 1, 1)
     assert status.adresy_pobrano == POBRANO
     assert status.plan_dane_badawcze is True
+    assert (status.budynki_lod1, status.wysokosci_lod1, status.wysokosci_domyslne) == (1, 1, 1)
     assert not status.empty
 
 
@@ -375,6 +409,8 @@ def test_parcel_and_building_tiles_contain_identifiers(conn):
 
     assert b"dzialki" in parcels_tile and b"246401_1.9999.1" in parcels_tile
     assert b"budynki" in buildings_tile and b"246401_1.9999.1_BUD" in buildings_tile
+    # Atrybuty wysokości dla widoku 3D: nazwy i źródło jako napisy, wysokość jako liczba
+    assert b"wysokosc" in buildings_tile and b"zrodlo_wysokosci" in buildings_tile and b"lod1" in buildings_tile
 
 
 def test_zone_tile_contains_zone_with_research_flag(conn):

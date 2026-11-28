@@ -37,3 +37,11 @@ def test_every_layer_is_described_with_minimum_zoom():
         TileLayer.STREFY: 10,
         TileLayer.REGULACJE: 12,
     }
+
+
+def test_building_layer_has_height_and_its_source_from_heights_table():
+    spec = LAYERS[TileLayer.BUDYNKI]
+
+    # LEFT JOIN: budynek bez przeliczonej wysokości też jest w kafelku (z pustymi atrybutami wysokości)
+    assert spec.join.startswith("LEFT JOIN spacerownik.budynek_wysokosc w")
+    assert "AS wysokosc," in spec.attributes and spec.attributes.endswith("AS zrodlo_wysokosci")

@@ -20,6 +20,10 @@ class DataStatus:
     adresy_pobrano: datetime | None
     # Czy któryś akt planowania to dane badawcze (plan nieobowiązujący); None przy braku planu
     plan_dane_badawcze: bool | None
+    # Bryły LoD1 i wysokości budynków według źródła (spacerownik.budynek_wysokosc); nie wpływają na `empty`
+    budynki_lod1: int = 0
+    wysokosci_lod1: int = 0
+    wysokosci_domyslne: int = 0
 
     @property
     def empty(self) -> bool:
@@ -37,6 +41,9 @@ def data_status(conn: psycopg.Connection) -> DataStatus:
             (SELECT count(*) FROM public.akt_planowania) AS akty,
             (SELECT count(*) FROM public.strefa_planistyczna) AS strefy,
             (SELECT count(*) FROM public.regulacja) AS regulacje,
+            (SELECT count(*) FROM spacerownik.budynek_lod1) AS budynki_lod1,
+            (SELECT count(*) FROM spacerownik.budynek_wysokosc WHERE zrodlo = 'lod1') AS wysokosci_lod1,
+            (SELECT count(*) FROM spacerownik.budynek_wysokosc WHERE zrodlo = 'domyslna') AS wysokosci_domyslne,
             (SELECT max(pobrano) FROM spacerownik.adres_punkt) AS adresy_pobrano,
             (SELECT bool_or(dane_badawcze) FROM public.akt_planowania) AS plan_dane_badawcze
     """

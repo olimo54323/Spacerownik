@@ -170,6 +170,8 @@ def test_building_at_returns_addresses(client, calls):
 
     assert body["id_budynku"] == "246401_1.9999.1_BUD"
     assert body["adresy"] == ["Testowa 1"]
+    # Bez przeliczonej wysokości pola są puste
+    assert (body["wysokosc_m"], body["zrodlo_wysokosci"]) == (None, None)
 
 
 def test_data_status_reports_empty_database(client, calls):
@@ -179,6 +181,7 @@ def test_data_status_reports_empty_database(client, calls):
 
     assert body["empty"] is True
     assert body["adresy_pobrano"] is None
+    assert (body["budynki_lod1"], body["wysokosci_lod1"], body["wysokosci_domyslne"]) == (0, 0, 0)
 
 
 def test_data_status_with_data(client, calls):
@@ -362,3 +365,23 @@ def test_invalid_tile_is_rejected(client, monkeypatch, path):
     monkeypatch.setattr(map_api.tiles, "tile", lambda *args: pytest.fail("Kafelek nie powinien być generowany."))
 
     assert client().get(path).status_code == 422
+
+
+def test_building_and_parcel_buildings_serialize_height_as_number(client, calls):
+    calls.result = Building("246401_1.9999.1_BUD", "m", 2, None, None, 100.0, [], SQUARE, Decimal("6.50"), "lod1")
+    building = client().get("/api/building", params={"id": "246401_1.9999.1_BUD"}).json()
+    calls.result = ParcelDetails(
+        PARCEL, [ParcelBuilding("246401_1.9999.1_BUD", "m", 2, 100.0, Decimal("4.85"), "domyslna")], [], []
+    )
+    parcel = client().get("/api/parcel", params={"id": "246401_1.9999.1"}).json()
+
+    assert (building["wysokosc_m"], building["zrodlo_wysokosci"]) == (6.5, "lod1")
+    assert (parcel["buildings"][0]["wysokosc_m"], parcel["buildings"][0]["zrodlo_wysokosci"]) == (4.85, "domyslna")
+
+
+def test_data_status_reports_lod1_and_heights(client, calls):
+    calls.result = DataStatus(3, 3, 2, 1, 1, 2, 1, None, True, budynki_lod1=4, wysokosci_lod1=2, wysokosci_domyslne=1)
+
+    body = client().get("/api/data/status").json()
+
+    assert (body["budynki_lod1"], body["wysokosci_lod1"], body["wysokosci_domyslne"]) == (4, 2, 1)
