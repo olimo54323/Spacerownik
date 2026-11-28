@@ -209,3 +209,17 @@ CREATE TABLE spacerownik.budynek_lod1 (
     CONSTRAINT pk_budynek_lod1 PRIMARY KEY (id_lod1),
     CONSTRAINT ck_budynek_lod1_wysokosc_m CHECK (wysokosc_m > 0)
 );
+
+-- Wysokość każdego budynku EGiB do widoku 3D: z dopasowanej bryły LoD1 (największe przecięcie obrysów, co najmniej
+-- połowa pola budynku albo bryły) albo domyślna (mediana dopasowanych tego samego rodzaju). Przeliczana od nowa po
+-- imporcie budynków i LoD1 (spacerownik.db.heights); bez kluczy obcych, bo importy robią TRUNCATE swoich tabel
+CREATE TABLE spacerownik.budynek_wysokosc (
+    id_budynku character varying(200) NOT NULL,
+    wysokosc_m numeric(6,2) NOT NULL,
+    zrodlo character varying(20) NOT NULL,
+    id_lod1 character varying(100),
+    pokrycie numeric(5,4),
+    CONSTRAINT pk_budynek_wysokosc PRIMARY KEY (id_budynku),
+    CONSTRAINT ck_budynek_wysokosc_wysokosc_m CHECK (wysokosc_m > 0),
+    CONSTRAINT ck_budynek_wysokosc_zrodlo CHECK (zrodlo IN ('lod1', 'domyslna'))
+);

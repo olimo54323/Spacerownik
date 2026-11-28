@@ -62,3 +62,18 @@ def test_parcel_identifier_is_unique(connection):
 
     with pytest.raises(psycopg.errors.UniqueViolation):
         connection.execute(insert, ("246401_1.0001.1",))
+
+
+@pytest.mark.parametrize(
+    ("wysokosc", "zrodlo"),
+    [
+        (0, "lod1"),  # wysokość musi być dodatnia
+        (5, "osm"),  # źródło tylko z listy
+    ],
+)
+def test_building_height_checks_value_and_source(connection, wysokosc, zrodlo):
+    with pytest.raises(psycopg.errors.CheckViolation):
+        connection.execute(
+            "INSERT INTO spacerownik.budynek_wysokosc (id_budynku, wysokosc_m, zrodlo) VALUES ('B1', %s, %s)",
+            (wysokosc, zrodlo),
+        )

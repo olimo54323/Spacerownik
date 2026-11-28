@@ -9,6 +9,7 @@ import httpx2
 import psycopg
 import pytest
 
+from spacerownik.db.heights import HeightSummary
 from spacerownik.importers import cli
 from spacerownik.importers.crs import AxisOrder
 from spacerownik.importers.report import ImportReport
@@ -67,6 +68,19 @@ def _no_database():
 
 def _fake_database():
     return nullcontext(object())
+
+
+@pytest.fixture(autouse=True)
+def heights(monkeypatch) -> list:
+    """Przeliczenie wysokości budynków podmienione: komendy z atrapą połączenia nie dotykają bazy."""
+    calls = []
+
+    def fake_refresh(conn):
+        calls.append(conn)
+        return HeightSummary(lod1=2, domyslna=1, duration_s=0.0)
+
+    monkeypatch.setattr(cli, "refresh_building_heights", fake_refresh)
+    return calls
 
 
 @pytest.fixture
@@ -317,3 +331,34 @@ def test_citygml_without_path_and_without_download_is_an_error(tmp_path, capsys)
     assert cli.main(arguments, connect=_no_database) == 1
 
     assert "Brak pliku ani katalogu CityGML" in capsys.readouterr().err
+
+
+HEIGHTS_LINE = "wysokości budynków: z LoD1 2, domyślne 1; czas 0.0 s"
+
+
+def test_load_of_buildings_refreshes_heights_but_load_of_parcels_does_not(options, monkeypatch, heights, capsys):
+    assert _download(options) == 0
+    monkeypatch.setattr(cli, "load_wfs_layer", lambda *args: _report())
+
+    assert cli.main(["load", "test", *options, "--layer", "dzialki"], connect=_fake_database) == 0
+    assert heights == []
+    assert cli.main(["load", "test", *options, "--layer", "budynki"], connect=_fake_database) == 0
+    assert len(heights) == 1
+
+    assert capsys.readouterr().out.count(HEIGHTS_LINE) == 1
+
+
+def test_citygml_import_refreshes_heights(monkeypatch, heights, capsys):
+    monkeypatch.setattr(cli, "load_citygml", lambda *args: _report())
+
+    assert cli.main(["citygml", str(CITYGML), "--sources", str(ROOT / "sources.toml")], connect=_fake_database) == 0
+
+    assert len(heights) == 1
+    assert HEIGHTS_LINE in capsys.readouterr().out
+
+
+def test_heights_command_refreshes_heights(heights, capsys):
+    assert cli.main(["heights"], connect=_fake_database) == 0
+
+    assert len(heights) == 1
+    assert capsys.readouterr().out == HEIGHTS_LINE + "\n"

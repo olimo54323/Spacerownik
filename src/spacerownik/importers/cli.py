@@ -17,6 +17,7 @@ import psycopg
 from lxml import etree
 
 from spacerownik.config import get_settings
+from spacerownik.db.heights import HeightSummary, refresh_building_heights
 from spacerownik.importers.citygml import (
     DEFAULT_CITYGML_DIR,
     CityGmlError,
@@ -33,6 +34,7 @@ from spacerownik.importers.sources import (
     SourcesError,
     WfsLayer,
     WfsSource,
+    WfsTarget,
     load_sources,
 )
 from spacerownik.importers.wfs import WfsClient, WfsError, create_http_client
@@ -84,6 +86,8 @@ def main(
                 run_plan(args, connect)
             case "citygml":
                 run_citygml(args, connect)
+            case "heights":
+                run_heights(connect)
             case "citygml-download":
                 asyncio.run(run_citygml_download(args, http_client_factory))
     except _USER_ERRORS as error:
@@ -169,6 +173,9 @@ def build_parser() -> argparse.ArgumentParser:
         help="pobiera paczkę modeli 3D budynków LoD1 z adresu w sources.toml",
     )
     citygml_download.add_argument("--refresh", action="store_true", help="pobiera paczkę od nowa")
+    commands.add_parser(
+        "heights", help="przelicza wysokości budynków EGiB z brył LoD1 (robią to też load budynków i citygml)"
+    )
     return parser
 
 
@@ -207,6 +214,18 @@ def run_load(args: argparse.Namespace, connect: ConnectionFactory) -> None:
         for layer in layers:
             report = load_wfs_layer(conn, cache, source, layer)
             print_report(f"{source.name}/{layer.name}", report, args.details)
+        # Nowe budynki EGiB: wysokości do widoku 3D liczone od nowa
+        if any(layer.target is WfsTarget.BUDYNEK for layer in layers):
+            _print_heights(refresh_building_heights(conn))
+
+
+def run_heights(connect: ConnectionFactory) -> None:
+    with connect() as conn:
+        _print_heights(refresh_building_heights(conn))
+
+
+def _print_heights(summary: HeightSummary) -> None:
+    print(f"wysokości budynków: {summary}")
 
 
 def run_plan(args: argparse.Namespace, connect: ConnectionFactory) -> None:
@@ -227,7 +246,9 @@ def run_citygml(args: argparse.Namespace, connect: ConnectionFactory) -> None:
     sheets = sheet_names(path)
     with connect() as conn:
         report = load_citygml(conn, path, source.axis_order)
+        heights = refresh_building_heights(conn)
     print_report(f"citygml {path.name} (arkuszy: {len(sheets)})", report, args.details)
+    _print_heights(heights)
 
 
 async def run_citygml_download(args: argparse.Namespace, http_client_factory: HttpClientFactory) -> None:
