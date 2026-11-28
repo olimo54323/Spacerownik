@@ -22,6 +22,7 @@ from spacerownik.queries.buildings import building, building_at, building_for_ad
 from spacerownik.queries.parcels import parcel_at, parcel_details
 from spacerownik.queries.search import search
 from spacerownik.queries.status import data_status
+from spacerownik.queries.tiles import TileLayer, tile, tile_for
 
 pytestmark = pytest.mark.db
 
@@ -174,3 +175,33 @@ def test_data_status_counts_objects(conn):
     assert status.adresy_pobrano == POBRANO
     assert status.plan_dane_badawcze is True
     assert not status.empty
+
+
+# --- kafelki wektorowe (próbki jak wyżej) ---
+
+
+def _tile_with(conn: psycopg.Connection, layer: TileLayer, east: float, north: float, z: int) -> bytes:
+    """Kafelek warstwy zawierający punkt podany w EPSG:2180."""
+    return tile(conn, layer, z, *tile_for(*_lonlat(conn, east, north), z))
+
+
+def test_parcel_and_building_tiles_contain_identifiers(conn):
+    # Nazwy warstw i wartości tekstowe atrybutów leżą w MVT jako zwykłe napisy UTF-8
+    parcels_tile = _tile_with(conn, TileLayer.DZIALKI, 508010, 330010, 16)
+    buildings_tile = _tile_with(conn, TileLayer.BUDYNKI, 508010, 330010, 16)
+
+    assert b"dzialki" in parcels_tile and b"246401_1.9999.1" in parcels_tile
+    assert b"budynki" in buildings_tile and b"246401_1.9999.1_BUD" in buildings_tile
+
+
+def test_zone_tile_contains_zone_with_research_flag(conn):
+    zones_tile = _tile_with(conn, TileLayer.STREFY, 508010, 330010, 12)
+
+    assert b"strefy" in zones_tile and b"1SU" in zones_tile
+    assert b"dane_badawcze" in zones_tile
+
+
+def test_tile_without_objects_and_below_minimum_zoom_is_empty(conn):
+    # Kafelek ok. 10 km od próbek (daleko od Polski przeliczenie koperty do PL-1992 nie miałoby sensu)
+    assert _tile_with(conn, TileLayer.DZIALKI, 518000, 340000, 16) == b""
+    assert _tile_with(conn, TileLayer.DZIALKI, 508010, 330010, 13) == b""

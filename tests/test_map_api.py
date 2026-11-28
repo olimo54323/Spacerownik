@@ -196,3 +196,46 @@ def test_openapi_describes_map_endpoints(client):
     for path in ("/api/search", "/api/parcels/at", "/api/parcel", "/api/buildings/at", "/api/building"):
         assert "get" in paths[path]
     assert "/api/data/status" in paths
+
+
+# --- kafelki wektorowe ---
+
+
+def test_tile_is_returned_as_mvt_with_cache_header(client, calls, monkeypatch):
+    def fake_tile(conn, layer, z, x, y):
+        calls.append(("tile", layer, z, x, y))
+        return b"\x1a\x07dzialki"
+
+    monkeypatch.setattr(map_api.tiles, "tile", fake_tile)
+
+    response = client().get("/api/tiles/dzialki/16/36250/21974.pbf")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/vnd.mapbox-vector-tile"
+    assert response.headers["cache-control"] == "public, max-age=3600"
+    assert response.content == b"\x1a\x07dzialki"
+    assert calls == [("tile", map_api.tiles.TileLayer.DZIALKI, 16, 36250, 21974)]
+
+
+def test_empty_tile_is_204(client, monkeypatch):
+    monkeypatch.setattr(map_api.tiles, "tile", lambda conn, layer, z, x, y: b"")
+
+    response = client().get("/api/tiles/strefy/10/566/343.pbf")
+
+    assert response.status_code == 204
+    assert response.content == b""
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/api/tiles/drogi/16/36250/21974.pbf",  # nieznana warstwa
+        "/api/tiles/dzialki/23/0/0.pbf",  # poziom powyżej 22
+        "/api/tiles/dzialki/1/2/0.pbf",  # na poziomie 1 są kolumny 0 i 1
+        "/api/tiles/dzialki/1/0/-1.pbf",
+    ],
+)
+def test_invalid_tile_is_rejected(client, monkeypatch, path):
+    monkeypatch.setattr(map_api.tiles, "tile", lambda *args: pytest.fail("Kafelek nie powinien być generowany."))
+
+    assert client().get(path).status_code == 422

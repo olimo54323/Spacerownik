@@ -9,12 +9,12 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
 from psycopg_pool import ConnectionPool
 from pydantic import BaseModel, ConfigDict
 
 from spacerownik.api.deps import DB_TIMEOUT_S, get_pool
-from spacerownik.queries import buildings, parcels, search, status
+from spacerownik.queries import buildings, parcels, search, status, tiles
 
 router = APIRouter(prefix="/api", tags=["map"])
 
@@ -177,3 +177,37 @@ def data_status(pool: Pool) -> DataStatusResponse:
     """Liczby obiektów w bazie, data pobrania adresów i status planu; `empty` – baza do inicjalnego zasilenia."""
     current = _query(pool, status.data_status)
     return DataStatusResponse.model_validate({**vars(current), "empty": current.empty})
+
+
+MVT_MEDIA_TYPE = "application/vnd.mapbox-vector-tile"
+# Dane zmieniają się tylko przy imporcie, więc przeglądarka może trzymać kafelek przez godzinę
+TILE_CACHE_CONTROL = "public, max-age=3600"
+
+
+@router.get(
+    "/tiles/{layer}/{z}/{x}/{y}.pbf",
+    summary="Kafelek wektorowy warstwy",
+    response_class=Response,
+    responses={
+        200: {"content": {MVT_MEDIA_TYPE: {}}, "description": "Kafelek MVT"},
+        204: {"description": "Pusty kafelek (brak obiektów albo poziom poniżej minimalnego dla warstwy)"},
+        422: {"description": "Nieznana warstwa albo współrzędne kafelka poza siatką"},
+        503: NOT_FOUND[503],
+    },
+)
+def tile(
+    pool: Pool,
+    layer: tiles.TileLayer,
+    z: Annotated[int, Path(ge=0, le=tiles.MAX_ZOOM)],
+    x: Annotated[int, Path(ge=0)],
+    y: Annotated[int, Path(ge=0)],
+) -> Response:
+    """Kafelek Mapbox Vector Tile (schemat XYZ, Web Mercator) z obiektami warstwy i ich atrybutami: `dzialki`
+    (od poziomu 14), `budynki` (14), `strefy` (10, z `dane_badawcze`) i `regulacje` (12)."""
+    if x >= tiles.tile_count(z) or y >= tiles.tile_count(z):
+        raise HTTPException(status_code=422, detail=f"Kafelek {z}/{x}/{y} jest poza siatką poziomu {z}.")
+    content = _query(pool, tiles.tile, layer, z, x, y)
+    headers = {"Cache-Control": TILE_CACHE_CONTROL}
+    if not content:
+        return Response(status_code=204, headers=headers)
+    return Response(content=content, media_type=MVT_MEDIA_TYPE, headers=headers)
