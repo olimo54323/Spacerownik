@@ -54,6 +54,37 @@ const BUILDING_COLOR = "#9c7b62";
 const EXCESS_COLORS = { przekroczona: "#8e44ad", zgodna: "#5b9b6b", brak: "#bdbdbd" };
 const EXCESS_KEY = "spacerownik.heightExcess";
 
+// Tryb spaceru: kamera na wysokości oczu nad punktem, ruch klawiszami i obrót myszą (rozpoznanie E7.0).
+// Podłożem jest podkład OSM i płaskie warstwy mapy, budynki są bryłami jak w widoku 3D
+const EYE_HEIGHT_M = 1.7;
+// Prędkości jak w teście E7.0 (szybciej niż pieszy 1,4 m/s – przemieszczanie się po mieście, a nie symulacja chodu)
+const WALK_SPEED_MS = 5;
+const RUN_SPEED_MS = 20;
+const TURN_DEG_S = 60;
+const PITCH_DEG_S = 30;
+const MOUSE_DEG_PX = 0.2;
+// Pochylenie od 89,25° stawia środek mapy 10 km przed kamerą i psuje kolejne ustawienia – patrzymy najwyżej 88°
+const WALK_PITCH = { min: 60, max: 88, start: 85 };
+// Kamera 1,7 m nad ziemią to zoom ok. 21,5 (więcej na dużym ekranie); przy maxZoom 20 MapLibre podniósłby kamerę
+const WALK_MAX_ZOOM = 24;
+const WALK_MAX_PITCH = 95;
+const METERS_PER_DEGREE = 111320;
+// Gesty mapy wyłączane na czas spaceru (klawiatura mapy koliduje z WASD i strzałkami) i włączane po wyjściu
+const WALK_HANDLERS = [
+  "dragPan",
+  "dragRotate",
+  "scrollZoom",
+  "keyboard",
+  "doubleClickZoom",
+  "touchZoomRotate",
+  "touchPitch",
+  "boxZoom",
+];
+const WALK_KEYS = ["KeyW", "KeyS", "KeyA", "KeyD", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "ShiftLeft", "ShiftRight"];
+const COMPASS = ["płn.", "płn.-wsch.", "wsch.", "płd.-wsch.", "płd.", "płd.-zach.", "zach.", "płn.-zach."];
+// Niebo nad horyzontem; poza spacerem (pochylenie do 60°) horyzontu nie widać
+const SKY = { "sky-color": "#88c6fc", "horizon-color": "#ffffff", "sky-horizon-blend": 0.5 };
+
 // Wskaźniki zgodności z /api/parcel/compliance: nazwa parametru i zapis wartości (limitu i stanu)
 const COMPLIANCE_PARAMETERS = {
   maks_wysokosc_zabudowy: ["Wysokość zabudowy", (value) => `${number(value, 1)} m`],
@@ -246,6 +277,7 @@ function createMap() {
     maxZoom: 20,
     style: {
       version: 8,
+      sky: SKY,
       sources: {
         osm: {
           type: "raster",
@@ -472,11 +504,153 @@ function setupLayerToggles() {
     applyBuildingView();
   });
   applyBuildingView();
+  // Spacer zmienia warstwy, więc dopiero po wczytaniu stylu mapy
+  $("walk-start").disabled = false;
   $("legend").replaceChildren(
     ...Object.entries(ZONES).map(([symbol, [name, color]]) =>
       el("li", {}, el("span", { class: "swatch", style: `background:${color}` }), `${symbol} – ${name}`),
     ),
   );
+}
+
+// --- spacer ---
+
+// Stan spaceru: położenie oka, kierunek, pochylenie, wciśnięte klawisze i ustawienia mapy sprzed spaceru; null poza spacerem
+let walk = null;
+
+const radians = (degrees) => (degrees * Math.PI) / 180;
+const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+
+/** Ustawia kamerę w oku spacerowicza. */
+function placeWalkCamera() {
+  // MapLibre liczy kamerę od bieżącej wysokości środka mapy, a ta po patrzeniu w poziom bywa wysoko nad ziemią (E7.0)
+  map.setCenterElevation(0);
+  map.jumpTo(
+    map.calculateCameraOptionsFromCameraLngLatAltRotation([walk.lng, walk.lat], EYE_HEIGHT_M, walk.bearing, walk.pitch, 0),
+  );
+}
+
+/** Kierunek patrzenia na pasku spaceru, np. „90° (wsch.)”. */
+function updateWalkBar() {
+  const bearing = ((Math.round(walk.bearing) % 360) + 360) % 360;
+  $("walk-heading").textContent = `${bearing}° (${COMPASS[Math.round(bearing / 45) % 8]})`;
+}
+
+/** Rozpoczyna spacer w punkcie (LngLat) z podanym kierunkiem; w trakcie spaceru tylko przenosi spacerowicza. */
+function startWalk(lngLat, bearing = map.getBearing()) {
+  if (walk) {
+    Object.assign(walk, { lng: lngLat.lng, lat: lngLat.lat, dirty: true });
+    return;
+  }
+  map.stop();
+  walk = {
+    lng: lngLat.lng,
+    lat: lngLat.lat,
+    bearing,
+    pitch: WALK_PITCH.start,
+    keys: new Set(),
+    drag: null,
+    dirty: true,
+    last: performance.now(),
+    frame: 0,
+    saved: { maxZoom: map.getMaxZoom(), maxPitch: map.getMaxPitch(), clamped: map.getCenterClampedToGround() },
+  };
+  // Spacer wymaga brył budynków: widok 3D włączony bez animacji, przełącznik zablokowany do końca spaceru
+  view3d = true;
+  localStorage.setItem(VIEW_3D_KEY, "1");
+  $("view-3d").checked = true;
+  $("view-3d").disabled = true;
+  applyBuildingView();
+  map.setMaxZoom(WALK_MAX_ZOOM);
+  map.setMaxPitch(WALK_MAX_PITCH);
+  map.setCenterClampedToGround(false);
+  for (const name of WALK_HANDLERS) map[name].disable();
+  map.getCanvasContainer().classList.add("walking");
+  $("walk-bar").hidden = false;
+  $("walk-start").disabled = true;
+  walk.frame = requestAnimationFrame(stepWalk);
+}
+
+/** Kończy spacer: przywraca ustawienia mapy i widok 3D nad miejscem, w którym stał spacerowicz. */
+function stopWalk() {
+  if (!walk) return;
+  cancelAnimationFrame(walk.frame);
+  const { lng, lat, bearing, saved } = walk;
+  walk = null;
+  for (const name of WALK_HANDLERS) map[name].enable();
+  map.setCenterClampedToGround(saved.clamped);
+  map.setCenterElevation(0);
+  // Najpierw widok w granicach zwykłych ustawień, potem przywrócenie granic (bez przycinania bieżącej kamery)
+  map.jumpTo({ center: [lng, lat], zoom: 18, pitch: PITCH_3D, bearing });
+  map.setMaxPitch(saved.maxPitch);
+  map.setMaxZoom(saved.maxZoom);
+  map.getCanvasContainer().classList.remove("walking", "looking");
+  $("view-3d").disabled = false;
+  $("walk-bar").hidden = true;
+  $("walk-start").disabled = false;
+}
+
+/** Klatka spaceru: ruch i obrót z wciśniętych klawiszy (prędkość niezależna od liczby klatek na sekundę). */
+function stepWalk(now) {
+  if (!walk) return;
+  const dt = Math.min((now - walk.last) / 1000, 0.1);
+  walk.last = now;
+  const keys = walk.keys;
+  const pressed = (code) => (keys.has(code) ? 1 : 0);
+  const forward = pressed("KeyW") - pressed("KeyS");
+  const side = pressed("KeyD") - pressed("KeyA");
+  const turn = pressed("ArrowRight") - pressed("ArrowLeft");
+  const tilt = pressed("ArrowUp") - pressed("ArrowDown");
+  if (forward || side || turn || tilt || walk.dirty) {
+    const step = (keys.has("ShiftLeft") || keys.has("ShiftRight") ? RUN_SPEED_MS : WALK_SPEED_MS) * dt;
+    walk.bearing += turn * TURN_DEG_S * dt;
+    walk.pitch = clamp(walk.pitch + tilt * PITCH_DEG_S * dt, WALK_PITCH.min, WALK_PITCH.max);
+    // Kierunek 0° to północ: przód to (cos, sin) w (północ, wschód), krok w prawo to kierunek + 90°
+    const angle = radians(walk.bearing);
+    const north = (forward * Math.cos(angle) - side * Math.sin(angle)) * step;
+    const east = (forward * Math.sin(angle) + side * Math.cos(angle)) * step;
+    walk.lat += north / METERS_PER_DEGREE;
+    walk.lng += east / (METERS_PER_DEGREE * Math.cos(radians(walk.lat)));
+    walk.dirty = false;
+    placeWalkCamera();
+    updateWalkBar();
+  }
+  walk.frame = requestAnimationFrame(stepWalk);
+}
+
+function setupWalk() {
+  $("walk-start").addEventListener("click", () => startWalk(map.getCenter()));
+  $("walk-stop").addEventListener("click", stopWalk);
+  document.addEventListener("keydown", (event) => {
+    if (!walk) return;
+    const typing = ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName);
+    // Esc przy otwartej wyszukiwarce zamyka wyszukiwarkę, nie spacer
+    if (event.key === "Escape" && $("search-dialog").hidden && !typing) return stopWalk();
+    if (typing || !WALK_KEYS.includes(event.code)) return;
+    event.preventDefault();
+    walk.keys.add(event.code);
+  });
+  document.addEventListener("keyup", (event) => walk?.keys.delete(event.code));
+  // Okno bez fokusu nie dostanie keyup – bez czyszczenia spacerowicz szedłby dalej sam
+  window.addEventListener("blur", () => walk?.keys.clear());
+  // Obrót myszą: przeciągnięcie w prawo obraca w prawo, w górę – podnosi wzrok; kliknięcie bez ruchu otwiera panel
+  map.getCanvas().addEventListener("pointerdown", (event) => {
+    if (!walk || event.button !== 0) return;
+    walk.drag = { x: event.clientX, y: event.clientY };
+  });
+  window.addEventListener("pointermove", (event) => {
+    if (!walk?.drag) return;
+    walk.bearing += (event.clientX - walk.drag.x) * MOUSE_DEG_PX;
+    walk.pitch = clamp(walk.pitch - (event.clientY - walk.drag.y) * MOUSE_DEG_PX, WALK_PITCH.min, WALK_PITCH.max);
+    walk.drag = { x: event.clientX, y: event.clientY };
+    walk.dirty = true;
+    map.getCanvasContainer().classList.add("looking");
+  });
+  window.addEventListener("pointerup", () => {
+    if (!walk) return;
+    walk.drag = null;
+    map.getCanvasContainer().classList.remove("looking");
+  });
 }
 
 // --- panel ---
@@ -643,6 +817,13 @@ function parcelContent({ details, compliance, envelope }, { address, fit = false
   return [
     address ? el("p", { class: "muted" }, address) : null,
     el("h2", {}, `Działka ${parcel.numer_dzialki ?? parcel.id_dzialki}`),
+    parcel.geometry
+      ? el(
+          "p",
+          {},
+          el("button", { type: "button", onclick: () => startWalk(bounds(parcel.geometry).getCenter()) }, "Spacer stąd"),
+        )
+      : null,
     rows([
       ["Identyfikator", parcel.id_dzialki],
       ["Obręb", [parcel.numer_obrebu, parcel.nazwa_obrebu].filter(Boolean).join(" ") || "—"],
@@ -1286,6 +1467,7 @@ function start() {
   map.on("error", (event) => console.warn("MapLibre:", event.error?.message ?? event));
   $("banner-action").addEventListener("click", startImport);
   setupSearch();
+  setupWalk();
   checkData();
 }
 

@@ -134,6 +134,40 @@ def test_3d_view_toggle_and_height_legend_exist_with_fallback_height_as_in_datab
     assert re.search(r"const FALLBACK_HEIGHT_M = ([\d.]+);", script).group(1) == f"{DEFAULT_HEIGHT_M:g}"
 
 
+def test_walk_mode_elements_exist_with_eye_height():
+    index = (WEB / "index.html").read_text(encoding="utf-8")
+    script = (WEB / "app.js").read_text(encoding="utf-8")
+
+    for element_id in ("walk-start", "walk-stop", "walk-bar", "walk-heading"):
+        assert f'id="{element_id}"' in index, element_id
+        assert f'$("{element_id}")' in script, element_id
+    assert re.search(r"^const EYE_HEIGHT_M = 1\.7;", script, flags=re.MULTILINE)
+    assert '"Spacer stąd"' in script
+
+
+def test_walk_mode_restores_map_and_keeps_camera_below_horizontal():
+    script = (WEB / "app.js").read_text(encoding="utf-8")
+
+    # Te same gesty są wyłączane przy wejściu i włączane przy wyjściu (jedna lista)
+    assert "for (const name of WALK_HANDLERS) map[name].disable();" in script
+    assert "for (const name of WALK_HANDLERS) map[name].enable();" in script
+    handlers = re.search(r"const WALK_HANDLERS = \[(.*?)\];", script, flags=re.DOTALL).group(1)
+    assert {"dragPan", "dragRotate", "scrollZoom", "keyboard"} <= set(re.findall(r'"(\w+)"', handlers))
+    # Od 89,25° MapLibre stawia środek 10 km przed kamerą – pochylenie spaceru musi zostać poniżej
+    pitch = re.search(r"const WALK_PITCH = \{ min: (\d+), max: (\d+), start: (\d+) \};", script)
+    low, high, start = map(int, pitch.groups())
+    assert low <= start <= high < 89.25
+    # Każde ustawienie kamery poprzedza zerowanie wysokości środka mapy
+    assert re.search(
+        r"map\.setCenterElevation\(0\);\s+map\.jumpTo\(\s+map\.calculateCameraOptionsFromCameraLngLatAltRotation",
+        script,
+    )
+    # Ustawienia mapy sprzed spaceru wracają po wyjściu
+    restored = ("setMaxPitch(saved.maxPitch)", "setMaxZoom(saved.maxZoom)", "setCenterClampedToGround(saved.clamped)")
+    for setter in restored:
+        assert setter in script, setter
+
+
 def test_tile_addresses_carry_tile_version_against_stale_browser_cache():
     script = (WEB / "app.js").read_text(encoding="utf-8")
 

@@ -207,10 +207,65 @@ body { display: flex; flex-direction: column; }
 /* Przełącznik widoku 3D oddzielony od przełączników warstw */
 .layers .view-3d { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
 
+/* Tryb spaceru: przycisk w okienku warstw, pasek z podpowiedzią sterowania nad mapą, kursor przy rozglądaniu */
+.layers .walk-start {
+  display: block;
+  margin-top: 6px;
+  font: inherit;
+  padding: 4px 12px;
+  border: 1px solid var(--muted);
+  border-radius: 4px;
+  background: #fff;
+  cursor: pointer;
+}
+.layers .walk-start:disabled { opacity: 0.5; cursor: default; }
+
+.walk-bar {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100% - var(--panel-width) - 120px);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  padding: 6px 12px;
+  font-size: 13px;
+  background: rgb(255 255 255 / 94%);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  z-index: 2;
+}
+.walk-bar[hidden] { display: none; }
+.walk-bar kbd {
+  display: inline-block;
+  min-width: 1.4em;
+  padding: 0 3px;
+  margin-right: 2px;
+  font: inherit;
+  font-size: 12px;
+  text-align: center;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: #f7f9fa;
+}
+.walk-bar button {
+  font: inherit;
+  padding: 4px 12px;
+  border: 1px solid var(--muted);
+  border-radius: 4px;
+  background: #fff;
+  cursor: pointer;
+}
+.maplibregl-canvas-container.walking .maplibregl-canvas { cursor: grab; }
+.maplibregl-canvas-container.walking.looking .maplibregl-canvas { cursor: grabbing; }
+
 /* Wąski ekran: panel pod mapą */
 @media (max-width: 760px) {
   .bar h1 { display: none; }
   .map { inset: 0 0 45% 0; }
   .panel { top: 55%; width: 100%; border-left: 0; border-top: 1px solid var(--line); }
   .layers { bottom: calc(45% + 28px); }
+  .walk-bar { max-width: calc(100% - 24px); }
 }

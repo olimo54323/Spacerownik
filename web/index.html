@@ -44,6 +44,14 @@
   <main class="layout">
     <div id="map" class="map"></div>
 
+    <!-- Pasek trybu spaceru (kamera na wysokości oczu); widoczny tylko w spacerze -->
+    <div id="walk-bar" class="walk-bar" hidden>
+      <span><kbd>W</kbd><kbd>S</kbd> przód i tył, <kbd>A</kbd><kbd>D</kbd> w bok, <kbd>←</kbd><kbd>→</kbd> obrót,
+        <kbd>↑</kbd><kbd>↓</kbd> wzrok, przeciągnięcie myszą – rozglądanie, <kbd>Shift</kbd> szybciej</span>
+      <span>oczy 1,7 m, kierunek <strong id="walk-heading">—</strong></span>
+      <button id="walk-stop" type="button">Zakończ spacer (Esc)</button>
+    </div>
+
     <aside id="panel" class="panel" aria-live="polite">
       <div id="panel-content">
         <p class="hint">Kliknij działkę lub budynek na mapie albo wyszukaj adres.</p>
@@ -61,6 +69,8 @@
       <label><input type="checkbox" id="envelope-3d"> Bryła dopuszczalnej zabudowy</label>
       <label><input type="checkbox" id="height-excess"> Przekroczenia wysokości</label>
       <ul id="height-legend" class="legend" hidden></ul>
+      <!-- Spacer ze środka widoku mapy; aktywny po wczytaniu mapy -->
+      <button id="walk-start" class="walk-start" type="button" disabled>Spacer</button>
       <details>
         <summary>Legenda stref</summary>
         <ul id="legend" class="legend"></ul>
