@@ -189,13 +189,73 @@ def test_research_info_switch_defaults_to_shown_and_hides_banner_and_panel_warni
     style = (WEB / "style.css").read_text(encoding="utf-8")
 
     assert 'id="setting-showResearchInfo"' in index and '$("setting-showResearchInfo")' in script
-    assert "const GENERAL_SETTINGS = { showResearchInfo: true };" in script
+    assert re.search(r"^const GENERAL_SETTINGS = \{ showResearchInfo: true[,} ]", script, flags=re.MULTILINE)
     assert 'document.body.classList.toggle("hide-research", !generalSettings.showResearchInfo)' in script
     # Każda ramka z ostrzeżeniem o danych badawczych i baner z nim mają klasę research
     warnings = re.findall(r'el\("div", \{ class: "([^"]+)" \}, RESEARCH_DATA_WARNING\)', script)
     assert warnings and all(css == "warning research" for css in warnings)
     assert "showBanner(RESEARCH_DATA_WARNING, { research: true })" in script
     assert "body.hide-research .banner.research" in style and "body.hide-research .warning.research" in style
+
+
+def test_minimap_elements_and_switch_in_walk_tab_are_on_by_default():
+    index = (WEB / "index.html").read_text(encoding="utf-8")
+    script = (WEB / "app.js").read_text(encoding="utf-8")
+
+    for element_id in ("minimap", "setting-showMinimap"):
+        assert f'id="{element_id}"' in index, element_id
+        assert f'$("{element_id}")' in script, element_id
+    assert 'container: "minimap-map"' in script
+    # Strzałka spacerowicza to znacznik MapLibre na mini-mapie (zostaje w jego miejscu po przesunięciu mapy)
+    assert 'new maplibregl.Marker({ element: el("div", { class: "minimap-arrow" })' in script
+    assert ".setRotation(walk.bearing)" in script
+    # Przełącznik w zakładce Ruch, domyślnie włączony (zapis z ustawieniami ogólnymi, bo to wartość logiczna)
+    walk_tab = re.search(r'<section data-panel="ruch"(.*?)</section>', index, flags=re.DOTALL).group(1)
+    assert 'id="setting-showMinimap"' in walk_tab
+    assert re.search(r"^const GENERAL_SETTINGS = \{[^}]*showMinimap: true", script, flags=re.MULTILINE)
+    # Mini-mapa idzie za spacerowiczem przy każdym ustawieniu kamery spaceru
+    camera = re.search(r"function placeWalkCamera\(\) \{(.*?)\n\}", script, flags=re.DOTALL).group(1)
+    assert "updateMinimap();" in camera
+
+
+def test_minimap_drags_without_rotation_and_reuses_versioned_tile_sources():
+    script = (WEB / "app.js").read_text(encoding="utf-8")
+
+    minimap = re.search(r"function createMinimap\(\) \{(.*?)\n\}", script, flags=re.DOTALL).group(1)
+    # Przeciąganie i zoom; bez obrotu i pochylenia (północ u góry), klawiatury (WASD) i podwójnego kliknięcia
+    for gesture in ("dragRotate", "pitchWithRotate", "touchPitch", "keyboard", "doubleClickZoom"):
+        assert f"{gesture}: false," in minimap, gesture
+    assert "interactive: false" not in minimap
+    assert "created.touchZoomRotate.disableRotation();" in minimap
+    # Przeciągnięcie wyłącza śledzenie, kliknięcie (bez przeciągania) przenosi spacerowicza
+    assert 'created.on("dragstart", () => setMinimapFollow(false));' in minimap
+    assert "startWalk(event.lngLat, walk.bearing)" in minimap
+    assert 'dzialki: tileSource("dzialki")' in minimap and 'budynki: tileSource("budynki")' in minimap
+    assert "osm: OSM_SOURCE" in minimap and "osm: OSM_SOURCE" in script.replace(minimap, "")
+
+
+def test_minimap_buttons_resize_handle_and_stored_view_within_limits():
+    index = (WEB / "index.html").read_text(encoding="utf-8")
+    script = (WEB / "app.js").read_text(encoding="utf-8")
+    style = (WEB / "style.css").read_text(encoding="utf-8")
+
+    def constant(name: str) -> float:
+        return float(re.search(rf"^const {name} = ([\d.]+);", script, flags=re.MULTILINE).group(1))
+
+    # Przyciski z ikonami (SVG, bez tekstu) i uchwyt rozmiaru
+    for element_id in ("minimap-zoom-in", "minimap-zoom-out", "minimap-center", "minimap-resize"):
+        button = re.search(rf'<button id="{element_id}"[^>]*>(.*?)</button>', index, flags=re.DOTALL).group(1)
+        assert "<svg" in button and not re.sub(r"<[^>]+>", "", button).strip(), element_id
+        assert f'$("{element_id}")' in script, element_id
+    # Rozmiar od podstawowego do dwukrotności w każdym wymiarze, podstawa z CSS
+    assert constant("MINIMAP_MAX_SCALE") == 2
+    assert "clamp((box.right - moved.clientX) / base, 1, MINIMAP_MAX_SCALE)" in script
+    assert "clamp((box.bottom - moved.clientY) / base, 1, MINIMAP_MAX_SCALE)" in script
+    assert '"--minimap-size"' in script and "--minimap-size: 200px;" in style
+    # Zoom domyślny w zakresie; zoom i skala zapamiętane w przeglądarce
+    assert constant("MINIMAP_ZOOM_MIN") <= constant("MINIMAP_ZOOM") <= constant("MINIMAP_ZOOM_MAX")
+    assert 'const MINIMAP_KEY = "spacerownik.minimap";' in script
+    assert "localStorage.setItem(MINIMAP_KEY" in script and "storedObject(MINIMAP_KEY)" in script
 
 
 def test_walk_mode_elements_exist_with_eye_height():

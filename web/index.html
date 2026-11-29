@@ -37,6 +37,10 @@
     <section data-panel="ruch" role="tabpanel" hidden>
       <p class="muted">Spacer: kamera na wysokości oczu (1,7 m), górny kąt wzroku 89°.</p>
       <div id="settings-walk" class="settings-group"></div>
+      <label class="switch">
+        <input type="checkbox" id="setting-showMinimap">
+        Pokazuj mini-mapę w spacerze
+      </label>
       <p class="settings-actions"><button id="settings-reset" type="button">Przywróć domyślne</button></p>
     </section>
     <section data-panel="kolorystyka" role="tabpanel" hidden>
@@ -78,6 +82,27 @@
         <kbd>↑</kbd><kbd>↓</kbd> wzrok, przeciągnięcie myszą – rozglądanie, <kbd>Shift</kbd> szybciej</span>
       <span>oczy 1,7 m, kierunek <strong id="walk-heading">—</strong></span>
       <button id="walk-stop" type="button">Zakończ spacer (Esc)</button>
+    </div>
+
+    <!-- Mini-mapa spaceru (północ u góry, strzałka – miejsce i kierunek patrzenia): kliknięcie przenosi spacerowicza,
+         przeciąganie przesuwa mapę, uchwyt w lewym górnym rogu zmienia rozmiar -->
+    <div id="minimap" class="minimap" hidden>
+      <div id="minimap-map" class="minimap-map" title="Kliknij, żeby przejść w to miejsce; przeciągnij, żeby przesunąć"></div>
+      <button id="minimap-resize" class="minimap-resize" type="button" title="Przeciągnij, żeby zmienić rozmiar"
+        aria-label="Zmień rozmiar mini-mapy">
+        <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M1 7 7 1M1 11 11 1"/></svg>
+      </button>
+      <div class="minimap-controls">
+        <button id="minimap-zoom-in" type="button" title="Przybliż" aria-label="Przybliż mini-mapę">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M8 3v10"/></svg>
+        </button>
+        <button id="minimap-zoom-out" type="button" title="Oddal" aria-label="Oddal mini-mapę">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10"/></svg>
+        </button>
+        <button id="minimap-center" type="button" title="Wyśrodkuj na spacerowiczu" aria-label="Wyśrodkuj mini-mapę">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="4.5"/><path d="M8 1v3M8 12v3M1 8h3M12 8h3"/></svg>
+        </button>
+      </div>
     </div>
 
     <aside id="panel" class="panel" aria-live="polite">

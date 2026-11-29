@@ -68,7 +68,8 @@ const WALK_SETTINGS = {
 };
 const WALK_SETTINGS_KEY = "spacerownik.walkSettings";
 // Ustawienia ogólne (zakładka Ogólne) i ostatnio otwarta zakładka okna ustawień
-const GENERAL_SETTINGS = { showResearchInfo: true };
+// showMinimap jest w zakładce Ruch, ale jako przełącznik (wartość logiczna) zapisuje się z ustawieniami ogólnymi
+const GENERAL_SETTINGS = { showResearchInfo: true, showMinimap: true };
 const GENERAL_SETTINGS_KEY = "spacerownik.generalSettings";
 const SETTINGS_TAB_KEY = "spacerownik.settingsTab";
 const PITCH_DEG_S = 30;
@@ -90,6 +91,24 @@ const ADDRESS_MIN_OFFSET_M = 1;
 // Ostatnie miejsce spaceru (położenie, kierunek, pochylenie) zapisywane co tyle w trakcie spaceru i przy wyjściu
 const WALK_PLACE_KEY = "spacerownik.walkPlace";
 const WALK_PLACE_SAVE_MS = 2000;
+// Mini-mapa w spacerze: północ u góry, środek w miejscu spacerowicza (ok. 300 m szerokości przy 200 px)
+const MINIMAP_ZOOM = 17;
+const MINIMAP_ZOOM_MIN = 13;
+const MINIMAP_ZOOM_MAX = 19;
+// Rozmiar mini-mapy: od podstawowego (--minimap-size w style.css) do dwukrotności w każdym wymiarze
+const MINIMAP_MAX_SCALE = 2;
+// Odstęp powiększonej mini-mapy od lewej i górnej krawędzi mapy
+const MINIMAP_MARGIN_PX = 12;
+// Zapamiętany zoom i skala mini-mapy
+const MINIMAP_KEY = "spacerownik.minimap";
+// Podkład OpenStreetMap głównej mapy i mini-mapy
+const OSM_SOURCE = {
+  type: "raster",
+  tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
+  tileSize: 256,
+  maxzoom: 19,
+  attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
+};
 // Gesty mapy wyłączane na czas spaceru (klawiatura mapy koliduje z WASD i strzałkami) i włączane po wyjściu
 const WALK_HANDLERS = [
   "dragPan",
@@ -300,13 +319,7 @@ function createMap() {
       version: 8,
       sky: SKY,
       sources: {
-        osm: {
-          type: "raster",
-          tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
-          tileSize: 256,
-          maxzoom: 19,
-          attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
-        },
+        osm: OSM_SOURCE,
         strefy: tileSource("strefy"),
         regulacje: tileSource("regulacje"),
         dzialki: tileSource("dzialki"),
@@ -592,6 +605,174 @@ function setGeneralSetting(name, value) {
   generalSettings[name] = value;
   localStorage.setItem(GENERAL_SETTINGS_KEY, JSON.stringify(generalSettings));
   applyGeneralSettings();
+  applyMinimap();
+}
+
+// --- mini-mapa ---
+
+// Druga, mała mapa MapLibre; tworzona przy pierwszym spacerze, żeby bez spaceru nie zajmować drugiego kontekstu WebGL
+let minimap = null;
+// Strzałka spacerowicza (znacznik MapLibre): po przesunięciu mini-mapy nadal pokazuje, gdzie stoi spacerowicz
+let minimapMarker = null;
+// Mini-mapa idzie za spacerowiczem, dopóki użytkownik jej nie przeciągnie; przycisk centrowania przywraca śledzenie
+let minimapFollow = true;
+let minimapView = loadMinimapView();
+
+/** Zoom i skala (szerokość, wysokość jako wielokrotność rozmiaru podstawowego) z przeglądarki, przycięte do zakresów. */
+function loadMinimapView() {
+  const stored = storedObject(MINIMAP_KEY);
+  const number = (value, min, max, fallback) => {
+    const parsed = Number(value);
+    return value != null && Number.isFinite(parsed) ? clamp(parsed, min, max) : fallback;
+  };
+  return {
+    zoom: number(stored.zoom, MINIMAP_ZOOM_MIN, MINIMAP_ZOOM_MAX, MINIMAP_ZOOM),
+    width: number(stored.width, 1, MINIMAP_MAX_SCALE, 1),
+    height: number(stored.height, 1, MINIMAP_MAX_SCALE, 1),
+  };
+}
+
+function saveMinimapView() {
+  localStorage.setItem(MINIMAP_KEY, JSON.stringify(minimapView));
+}
+
+/** Rozmiar podstawowy mini-mapy w pikselach z CSS (mniejszy na wąskim ekranie). */
+function minimapBaseSize() {
+  return parseFloat(getComputedStyle($("minimap")).getPropertyValue("--minimap-size")) || 200;
+}
+
+/** Rozmiar mini-mapy ze skali, przycięty do obszaru mapy w oknie; mini-mapa jest przypięta do prawego dolnego rogu. */
+function applyMinimapSize() {
+  const box = $("minimap");
+  const base = minimapBaseSize();
+  const area = $("map").getBoundingClientRect();
+  const own = box.getBoundingClientRect();
+  const size = (scale, available) => Math.max(base, Math.min(base * scale, available - MINIMAP_MARGIN_PX));
+  box.style.width = `${size(minimapView.width, own.right - area.left)}px`;
+  box.style.height = `${size(minimapView.height, own.bottom - area.top)}px`;
+  minimap?.resize();
+}
+
+function setMinimapFollow(follow) {
+  minimapFollow = follow;
+  $("minimap-center").classList.toggle("off", !follow);
+}
+
+function createMinimap() {
+  const created = new maplibregl.Map({
+    container: "minimap-map",
+    center: [walk.lng, walk.lat],
+    zoom: minimapView.zoom,
+    minZoom: MINIMAP_ZOOM_MIN,
+    maxZoom: MINIMAP_ZOOM_MAX,
+    // Przeciąganie i kółko myszy; bez obrotu i pochylenia (północ u góry), bez klawiatury (WASD steruje spacerem)
+    // i bez podwójnego kliknięcia (pojedyncze przenosi spacerowicza)
+    dragRotate: false,
+    pitchWithRotate: false,
+    touchPitch: false,
+    keyboard: false,
+    doubleClickZoom: false,
+    attributionControl: false,
+    style: {
+      version: 8,
+      // Te same źródła co główna mapa (adresy z TILE_VERSION), więc przeglądarka pobiera kafelki raz
+      sources: { osm: OSM_SOURCE, dzialki: tileSource("dzialki"), budynki: tileSource("budynki") },
+      layers: [
+        { id: "osm", type: "raster", source: "osm", paint: { "raster-saturation": -0.6 } },
+        {
+          id: "dzialki-line",
+          type: "line",
+          source: "dzialki",
+          "source-layer": "dzialki",
+          paint: { "line-color": "#4a4a4a", "line-width": 0.6 },
+        },
+        {
+          id: "budynki-fill",
+          type: "fill",
+          source: "budynki",
+          "source-layer": "budynki",
+          paint: { "fill-color": BUILDING_COLOR, "fill-opacity": 0.7 },
+        },
+      ],
+    },
+  });
+  created.touchZoomRotate.disableRotation();
+  // Zoom kółkiem względem środka, żeby przy śledzeniu spacerowicz został w środku; enable() włączonego
+  // już modułu pomija opcje, stąd najpierw disable()
+  created.scrollZoom.disable();
+  created.scrollZoom.enable({ around: "center" });
+  created.on("dragstart", () => setMinimapFollow(false));
+  created.on("zoomend", () => {
+    minimapView.zoom = created.getZoom();
+    saveMinimapView();
+    updateMinimap();
+  });
+  // Kliknięcie bez przeciągania przenosi spacerowicza w to miejsce z obecnym kierunkiem patrzenia
+  created.on("click", (event) => {
+    if (walk) startWalk(event.lngLat, walk.bearing);
+  });
+  minimapMarker = new maplibregl.Marker({ element: el("div", { class: "minimap-arrow" }), rotationAlignment: "map" })
+    .setLngLat([walk.lng, walk.lat])
+    .addTo(created);
+  return created;
+}
+
+/** Mini-mapa widoczna w spacerze, gdy włączona w ustawieniach; po odkryciu kontenera MapLibre musi znać jego rozmiar. */
+function applyMinimap() {
+  const visible = Boolean(walk) && generalSettings.showMinimap;
+  $("minimap").hidden = !visible;
+  if (!visible) return;
+  setMinimapFollow(true);
+  applyMinimapSize();
+  if (!minimap) minimap = createMinimap();
+  updateMinimap();
+}
+
+/** Strzałka w miejscu spacerowicza i w kierunku patrzenia; przy śledzeniu mini-mapa w jego miejscu. */
+function updateMinimap() {
+  if (!minimap || $("minimap").hidden) return;
+  minimapMarker.setLngLat([walk.lng, walk.lat]).setRotation(walk.bearing);
+  // W trakcie zoomu bez przestawiania (jumpTo przerwałby animację); po zoomend mini-mapa wraca na spacerowicza
+  if (minimapFollow && !minimap.isZooming()) minimap.jumpTo({ center: [walk.lng, walk.lat] });
+}
+
+/** Uchwyt w lewym górnym rogu: przeciąganie zmienia szerokość i wysokość niezależnie (1–2 rozmiarów podstawowych). */
+function setupMinimapResize() {
+  const handle = $("minimap-resize");
+  handle.addEventListener("pointerdown", (event) => {
+    event.preventDefault();
+    handle.setPointerCapture(event.pointerId);
+    const box = $("minimap").getBoundingClientRect();
+    const base = minimapBaseSize();
+    const move = (moved) => {
+      minimapView.width = clamp((box.right - moved.clientX) / base, 1, MINIMAP_MAX_SCALE);
+      minimapView.height = clamp((box.bottom - moved.clientY) / base, 1, MINIMAP_MAX_SCALE);
+      applyMinimapSize();
+    };
+    const end = () => {
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", end);
+      handle.removeEventListener("pointercancel", end);
+      saveMinimapView();
+    };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", end);
+    handle.addEventListener("pointercancel", end);
+  });
+}
+
+/** Przyciski powiększania i centrowania, uchwyt rozmiaru i dopasowanie rozmiaru do okna. */
+function setupMinimap() {
+  $("minimap-zoom-in").addEventListener("click", () => minimap?.zoomIn());
+  $("minimap-zoom-out").addEventListener("click", () => minimap?.zoomOut());
+  $("minimap-center").addEventListener("click", () => {
+    setMinimapFollow(true);
+    updateMinimap();
+  });
+  setupMinimapResize();
+  window.addEventListener("resize", () => {
+    if (!$("minimap").hidden) applyMinimapSize();
+  });
 }
 
 /** Ustawia kamerę w oku spacerowicza. */
@@ -601,6 +782,7 @@ function placeWalkCamera() {
   map.jumpTo(
     map.calculateCameraOptionsFromCameraLngLatAltRotation([walk.lng, walk.lat], EYE_HEIGHT_M, walk.bearing, walk.pitch, 0),
   );
+  updateMinimap();
 }
 
 /** Kierunek patrzenia na pasku spaceru, np. „90° (wsch.)”. */
@@ -643,6 +825,7 @@ function startWalk(lngLat, bearing = map.getBearing()) {
   $("walk-bar").hidden = false;
   $("walk-start").disabled = true;
   $("walk-resume").disabled = true;
+  applyMinimap();
   walk.frame = requestAnimationFrame(stepWalk);
 }
 
@@ -665,6 +848,7 @@ function stopWalk() {
   $("walk-bar").hidden = true;
   $("walk-start").disabled = false;
   $("walk-resume").disabled = !storedWalkPlace();
+  applyMinimap();
 }
 
 /** Klatka spaceru: ruch i obrót z wciśniętych klawiszy (prędkość niezależna od liczby klatek na sekundę). */
@@ -898,9 +1082,15 @@ function setupSettings() {
   const research = $("setting-showResearchInfo");
   research.checked = generalSettings.showResearchInfo;
   research.addEventListener("change", () => setGeneralSetting("showResearchInfo", research.checked));
+  const minimapSwitch = $("setting-showMinimap");
+  minimapSwitch.checked = generalSettings.showMinimap;
+  minimapSwitch.addEventListener("change", () => setGeneralSetting("showMinimap", minimapSwitch.checked));
+  // Przywraca ustawienia zakładki Ruch: liczby spaceru i przełącznik mini-mapy
   $("settings-reset").addEventListener("click", () => {
     for (const [name, setting] of Object.entries(WALK_SETTINGS)) setWalkSetting(name, setting.value);
     renderWalkSettings();
+    minimapSwitch.checked = GENERAL_SETTINGS.showMinimap;
+    setGeneralSetting("showMinimap", GENERAL_SETTINGS.showMinimap);
   });
 }
 
@@ -1740,6 +1930,7 @@ function start() {
   setupSearch();
   setupWalk();
   setupSettings();
+  setupMinimap();
   checkData();
 }
 

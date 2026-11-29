@@ -261,6 +261,53 @@ body { display: flex; flex-direction: column; }
   background: #fff;
   cursor: pointer;
 }
+/* Mini-mapa spaceru w prawym dolnym rogu mapy, nad atrybucją; rozmiar podstawowy w --minimap-size,
+   powiększenie (do 2×) ustawia app.js w stylu elementu */
+.minimap {
+  --minimap-size: 200px;
+  position: absolute;
+  right: calc(var(--panel-width) + 12px);
+  bottom: 36px;
+  width: var(--minimap-size);
+  height: var(--minimap-size);
+  overflow: hidden;
+  border: 2px solid #fff;
+  border-radius: 6px;
+  box-shadow: 0 1px 6px rgb(0 0 0 / 30%);
+  z-index: 2;
+}
+.minimap[hidden] { display: none; }
+.minimap-map { position: absolute; inset: 0; }
+/* Strzałka spacerowicza (znacznik MapLibre, który sam ustawia jej położenie i obrót) */
+.minimap-arrow {
+  width: 0;
+  height: 0;
+  border-left: 7px solid transparent;
+  border-right: 7px solid transparent;
+  border-bottom: 18px solid var(--accent);
+  filter: drop-shadow(0 0 1px #fff);
+  pointer-events: none;
+}
+.minimap button {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  color: var(--ink);
+  background: rgb(255 255 255 / 90%);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  cursor: pointer;
+}
+.minimap button:hover { background: #fff; }
+.minimap svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
+.minimap-resize { position: absolute; top: 2px; left: 2px; z-index: 1; touch-action: none; }
+.minimap .minimap-resize { width: 20px; height: 20px; cursor: nwse-resize; }
+.minimap-resize svg { width: 12px; height: 12px; }
+.minimap-controls { position: absolute; right: 4px; bottom: 4px; display: flex; gap: 3px; z-index: 1; }
+/* Śledzenie wyłączone po przeciągnięciu: przycisk centrowania wyróżniony */
+.minimap button.off { color: #fff; background: var(--accent); border-color: var(--accent); }
 .maplibregl-canvas-container.walking .maplibregl-canvas { cursor: grab; }
 .maplibregl-canvas-container.walking.looking .maplibregl-canvas { cursor: grabbing; }
 
@@ -311,4 +358,5 @@ body.hide-research .warning.research { display: none; }
   .map { inset: 0 0 45% 0; }
   .panel { top: 55%; width: 100%; border-left: 0; border-top: 1px solid var(--line); }
   .layers { bottom: calc(45% + 28px); }
-  .walk-bar { max-width: calc(100% - 24px); }}
+  .walk-bar { max-width: calc(100% - 24px); }
+  .minimap { --minimap-size: 140px; right: 12px; bottom: calc(45% + 28px); }}
