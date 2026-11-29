@@ -227,3 +227,7 @@ Referencja API jest generowana z docstringów modułów w `src/`.
 - Geometria w bazie: `MultiPolygon` w EPSG:2180, kolejność (wschód, północ).
 - **Kolejność osi deklaruje się dla każdego źródła** (`AxisOrder`), nie wyprowadza z postaci `srsName`.
 - Własne tabele Spacerownika zawsze z jawnym schematem `spacerownik.` (tabele zgodne z GeoBench są w `public`).
+- **Zmiana atrybutów warstwy kafelków** (`LAYERS` w `spacerownik.queries.tiles`) wymaga podbicia `TILE_VERSION`
+  w `web/app.js`: kafelki są w pamięci przeglądarki przez godzinę, a wersja w adresie (`?v=`) wymusza pobranie
+  nowych. Bez tego stare kafelki mieszają się z nowymi (np. jeden budynek w dwóch kolorach na granicy kafelków).
+  Test w `tests/test_web.py` pilnuje, że wersja jest w adresach kafelków; samego podbicia test nie wymusi.

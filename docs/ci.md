@@ -52,11 +52,19 @@ Uruchamiane po udanym `lint-test`:
 
 ## Dokumentacja (`docs.yml`)
 
-1. Python 3.14, `pip install -e ".[docs]"` (pakiet z zależnościami aplikacji, Zensical, mkdocstrings-python).
-2. Eksport specyfikacji OpenAPI z obiektu aplikacji do `docs/openapi.json` – bez uruchamiania serwera i bazy.
-3. `zensical build --clean` – strona w katalogu `site/`.
-4. `actions/upload-pages-artifact` i `actions/deploy-pages` – publikacja pod adresem
+Dwa zadania: „Budowanie” (`build`) i po nim „Publikacja” (`deploy`, `needs: build`).
+
+1. `build`: Python 3.14, `pip install -e ".[docs]"` (pakiet z zależnościami aplikacji, Zensical, mkdocstrings-python).
+2. `build`: eksport specyfikacji OpenAPI z obiektu aplikacji do `docs/openapi.json` – bez uruchamiania serwera i bazy.
+3. `build`: `zensical build --clean` – strona w katalogu `site/`, wgrana jako artefakt `actions/upload-pages-artifact`.
+4. `deploy` (środowisko `github-pages`): `actions/deploy-pages` – publikacja pod adresem
    <https://olimo54323.github.io/Spacerownik/>.
+
+Publikacja jest osobnym zadaniem, bo `deploy-pages` uruchomione tuż po `upload-pages-artifact` w tym samym zadaniu
+potrafi nie znaleźć świeżo zapisanego artefaktu (błąd „No artifacts named github-pages”,
+[actions/deploy-pages#451](https://github.com/actions/deploy-pages/issues/451)). Po takim błędzie nie ponawiaj
+nieudanego zadania („Re-run”) – dokłada drugi artefakt i kończy się błędem „Multiple artifacts” – tylko uruchom
+workflow od nowa (**Actions → Dokumentacja → Run workflow**).
 
 Uprawnienia workflowu: `contents: read`, `pages: write`, `id-token: write`. Jednocześnie trwa najwyżej jedna
 publikacja (`concurrency: pages`).

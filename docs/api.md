@@ -349,7 +349,9 @@ jest taka sama jak `layer`.
 | 422 | nieznana warstwa albo współrzędne poza siatką poziomu (`z` do 22) |
 
 Odpowiedzi mają `Cache-Control: public, max-age=3600` – dane zmieniają się tylko przy imporcie. Interfejs pobiera
-kafelki do poziomu 16 i powyżej go powiększa.
+kafelki do poziomu 16 i powyżej go powiększa. Do adresu kafelka interfejs dopisuje wersję (`?v=2`, stała
+`TILE_VERSION` w `web/app.js`, podbijana przy zmianie atrybutów warstw), a po zasileniu bazy także znacznik czasu
+(`&t=…`): nowy adres omija kafelki z pamięci przeglądarki. Serwer te parametry pomija.
 
 ## Używane otwarte API
 

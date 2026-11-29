@@ -23,13 +23,13 @@ concurrency:
   group: pages
   cancel-in-progress: false
 
+# Budowanie i publikacja w osobnych jobach: deploy-pages tuż po upload-pages-artifact w tym samym jobie czasem nie
+# widzi świeżo zapisanego artefaktu („No artifacts named github-pages”), a ponowienie joba dokłada drugi artefakt
+# i też się nie udaje – https://github.com/actions/deploy-pages/issues/451
 jobs:
-  deploy:
-    name: Budowanie i publikacja
+  build:
+    name: Budowanie
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/configure-pages@v6
 
@@ -54,5 +54,13 @@ jobs:
         with:
           path: site
 
+  deploy:
+    name: Publikacja
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - uses: actions/deploy-pages@v5
         id: deployment
