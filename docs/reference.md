@@ -31,6 +31,10 @@ Opis endpointów HTTP jest w [Opisie API](api.md).
 
 ::: spacerownik.queries.plan
 
+::: spacerownik.queries.compliance
+
+::: spacerownik.queries.envelope
+
 ::: spacerownik.queries.status
 
 ::: spacerownik.queries.tiles

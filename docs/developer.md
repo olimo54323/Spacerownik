@@ -174,10 +174,17 @@ pytest -m e2e -v
   bazie, a wyszukiwanie, panel działki, strefę, regulację i kafelki tylko na bazie z próbek: bez działki
   `246401_1.9999.1` i strefy `1POG-1SU` z próbek (pusta baza albo prawdziwe dane) te testy są pomijane. W CI działają
   po zasileniu próbkami; sprawdzają też przełącznik i warstwę widoku 3D oraz wysokości z brył próbki
-  (`tests/data/citygml_lod1.gml`) w panelu, stanie danych i kafelku budynków.
+  (`tests/data/citygml_lod1.gml`) w panelu, stanie danych i kafelku budynków. Zgodność (`/api/parcel/compliance`)
+  i bryłę (`/api/parcel/envelope`) sprawdzają przez spójność z częściami w strefach z `/api/parcel`, a nie przez
+  konkretne wartości: strefy próbki planu (`plan_ogolny.gml`, EPSG:2177) mogą nie obejmować działek próbek.
+- Zgodność, bryłę i przekroczenia wysokości liczbowo sprawdzają testy bazodanowe (`tests/test_queries_db.py`)
+  na strefie wstawianej w fixture: udział zabudowy, intensywność z kondygnacjami szacowanymi, brak danych przy
+  budynku bez wysokości, pola dopuszczalne bryły, przekroczenie w kafelku budynków (także wartość równa limitowi).
+  Reguły porównania i statusy mają testy jednostkowe (`tests/test_compliance.py`).
 - Testy interfejsu bez przeglądarki (`tests/test_web.py`) sprawdzają, że `index.html` wskazuje istniejące pliki,
-  `app.js` używa tylko endpointów obecnych w OpenAPI, czyta tylko atrybuty obecne w kafelku budynków, a wysokość
-  zastępcza brył jest równa `DEFAULT_HEIGHT_M`. Samego renderowania WebGL (widok 3D) nie testujemy automatycznie.
+  `app.js` używa tylko endpointów obecnych w OpenAPI, czyta tylko atrybuty obecne w kafelku budynków i właściwości
+  bryły z `EnvelopePropertiesResponse`, zna każdy status i parametr zgodności, a wysokość zastępcza brył jest równa
+  `DEFAULT_HEIGHT_M`. Samego renderowania WebGL (widok 3D, bryła działki) nie testujemy automatycznie.
 - `tests/conftest.py` ustawia `SPACEROWNIK_INITIAL_IMPORT=false`: testy uruchamiające `lifespan` nie zasilą bazy,
   nawet gdy `.env` włącza zasilenie przy starcie.
 - Testy wiersza poleceń (`tests/test_cli.py`) nie łączą się z bazą ani siecią: usługa WFS jest atrapą

@@ -41,6 +41,8 @@ Adres bazowy przy uruchomieniu przez Docker Compose: `http://localhost:8000`.
 | GET | `/api/dictionary/{name}` | mapa | lista wartości pola wyszukiwania |
 | GET | `/api/parcels/at` | mapa | działka w punkcie |
 | GET | `/api/parcel` | mapa | działka z budynkami, częściami w strefach i regulacjami |
+| GET | `/api/parcel/compliance` | mapa | zgodność zabudowy części działki z parametrami stref |
+| GET | `/api/parcel/envelope` | mapa | bryła dopuszczalnej zabudowy działki (GeoJSON) |
 | GET | `/api/buildings/at` | mapa | budynek w punkcie |
 | GET | `/api/building` | mapa | budynek z adresami i wysokością |
 | GET | `/api/zone` | mapa | strefa planu ogólnego |
@@ -239,6 +241,69 @@ nieznanej działki.
 Części mniejsze niż 0,5 m² (styki granic) są pomijane. `dane_badawcze: true` oznacza plan nieobowiązujący, który
 nie jest stanem prawnym.
 
+### GET /api/parcel/compliance?id=
+
+Zgodność istniejącej zabudowy z parametrami stref planu (`ParcelComplianceResponse`) dla każdej części działki
+w strefie; budynki są przycinane do części. Części są te same co `zones` w `/api/parcel` (bez części poniżej
+0,5 m²). 404 dla nieznanej działki, 503 przy niedostępnej bazie.
+
+| Pole | Zawartość |
+|---|---|
+| `id_dzialki` | identyfikator działki |
+| `wysokosc_kondygnacji_m` | wysokość kondygnacji przy szacowaniu kondygnacji z wysokości budynku (3,0 m) |
+| `strefy` | części działki: `oznaczenie`, `symbol`, `lokalny_id`, `pole_m2` części, `budynki` (liczba budynków w części), `dane_badawcze`, `wskazniki` |
+| `wskazniki` | po jednym na parametr: `parametr` (nazwa kolumny strefy), `limit` strefy, `wartosc` z zabudowy, `status`, `szacowana` |
+
+| `parametr` | `wartosc` |
+|---|---|
+| `maks_wysokosc_zabudowy` | wysokość najwyższego budynku w części (m) |
+| `maks_udzial_powierzchni_zabudowy` | suma obrysów budynków przyciętych do części przez pole części (%) |
+| `maks_nadziemna_intensywnosc_zabudowy` | suma obrysów razy kondygnacje nadziemne przez pole części; bez kondygnacji w EGiB – kondygnacje z wysokości (`round(wysokość / 3 m)`, co najmniej 1) |
+| `min_udzial_powierzchni_biologicznie_czynnej` | zawsze `null` – wymaganie bez oceny |
+
+`status`: `zgodny` (wartość nie większa od limitu po zaokrągleniu do 2 miejsc), `przekroczony`, `brak_limitu`
+(strefa nie określa parametru), `brak_danych` (np. budynek w części bez wysokości), `nie_oceniany` (powierzchnia
+biologicznie czynna). `szacowana: true` – wartość z wysokości szacowanej (`zrodlo_wysokosci: domyslna`) albo
+z kondygnacji liczonych z wysokości.
+
+```json
+{"id_dzialki":"246401_1.0095.58/4","wysokosc_kondygnacji_m":3.0,
+ "strefy":[{"oznaczenie":"345SJ","symbol":"SJ","pole_m2":553.5,"budynki":1,"dane_badawcze":true,
+   "wskazniki":[
+     {"parametr":"maks_wysokosc_zabudowy","limit":10.0,"wartosc":5.2,"status":"zgodny","szacowana":false},
+     {"parametr":"maks_udzial_powierzchni_zabudowy","limit":30.0,"wartosc":29.68,"status":"zgodny","szacowana":false},
+     {"parametr":"maks_nadziemna_intensywnosc_zabudowy","limit":0.6,"wartosc":0.594,"status":"zgodny","szacowana":true},
+     {"parametr":"min_udzial_powierzchni_biologicznie_czynnej","limit":30.0,"wartosc":null,"status":"nie_oceniany","szacowana":false}],
+   "...":"..."}]}
+```
+
+(wartości skrócone; pełne liczby i `lokalny_id` są w odpowiedzi)
+
+### GET /api/parcel/envelope?id=
+
+Bryła dopuszczalnej zabudowy działki (`EnvelopeResponse`, GeoJSON `FeatureCollection`): każda część działki
+w strefie jako `Feature` z geometrią części (`MultiPolygon`, WGS 84) i właściwościami do wyciągnięcia bryły w 3D.
+Plan ogólny nie określa kształtu zabudowy, więc bryła to cała część do limitu wysokości strefy. 404 dla nieznanej
+działki, 503 przy niedostępnej bazie.
+
+| Właściwość | Zawartość |
+|---|---|
+| `oznaczenie`, `symbol`, `lokalny_id`, `dane_badawcze` | strefa |
+| `pole_m2` | pole części działki w strefie |
+| `wysokosc_m` | maksymalna wysokość zabudowy strefy; `null` – strefa bez limitu (bez bryły) |
+| `maks_pole_zabudowy_m2` | maksymalny udział powierzchni zabudowy × pole części |
+| `maks_powierzchnia_kondygnacji_m2` | maksymalna intensywność nadziemna × pole części (suma pól kondygnacji nadziemnych) |
+| `min_pole_biologicznie_czynne_m2` | minimalny udział powierzchni biologicznie czynnej × pole części |
+
+Pola dopuszczalne są `null`, gdy strefa nie określa parametru.
+
+```json
+{"type":"FeatureCollection","id_dzialki":"246401_1.0095.58/4",
+ "features":[{"type":"Feature","geometry":{"type":"MultiPolygon","coordinates":["..."]},
+   "properties":{"oznaczenie":"345SJ","symbol":"SJ","pole_m2":553.5,"wysokosc_m":10.0,
+     "maks_pole_zabudowy_m2":166.06,"maks_powierzchnia_kondygnacji_m2":332.1,"...":"..."}}]}
+```
+
 ### GET /api/building?id=
 
 Budynek EGiB (`BuildingResponse`): `id_budynku`, `rodzaj`, kondygnacje nadziemne i podziemne, `data`, `pole_m2`,
@@ -273,7 +338,7 @@ jest taka sama jak `layer`.
 | `layer` | Od poziomu | Atrybuty |
 |---|---|---|
 | `dzialki` | 14 | `id_dzialki`, `numer_dzialki` |
-| `budynki` | 14 | `id_budynku`, `rodzaj`, `kondygnacje_nadziemne`, `wysokosc` (m, liczba), `zrodlo_wysokosci` (`lod1`, `domyslna`) – wysokość i kolor brył w widoku 3D |
+| `budynki` | 14 | `id_budynku`, `rodzaj`, `kondygnacje_nadziemne`, `wysokosc` (m, liczba), `zrodlo_wysokosci` (`lod1`, `domyslna`) – wysokość i kolor brył w widoku 3D; `maks_wysokosc_strefy` (limit strefy w punkcie wewnętrznym budynku, przy granicy stref niższy) i `przekroczona_wysokosc` (logiczny; brak – bez strefy, limitu albo wysokości) – warstwa przekroczeń wysokości |
 | `strefy` | 10 | `oznaczenie`, `symbol`, `nazwa`, `maks_wysokosc_zabudowy`, `dane_badawcze` |
 | `regulacje` | 12 | `rodzaj`, `oznaczenie`, `dane_badawcze` |
 

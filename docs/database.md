@@ -348,6 +348,24 @@ GROUP BY b.rodzaj
 ORDER BY budynki DESC;
 ```
 
+Budynki wyższe niż maksymalna wysokość zabudowy strefy (ta sama reguła co warstwa przekroczeń wysokości: strefa
+w punkcie wewnętrznym budynku, przy granicy stref niższy limit, porównanie po zaokrągleniu do 0,01 m):
+
+```sql
+SELECT b.id_budynku, w.wysokosc_m, w.zrodlo, s.oznaczenie, s.maks_wysokosc_zabudowy
+FROM public.budynek b
+JOIN spacerownik.budynek_wysokosc w USING (id_budynku)
+CROSS JOIN LATERAL (
+    SELECT z.oznaczenie, z.maks_wysokosc_zabudowy
+    FROM public.strefa_planistyczna z
+    WHERE ST_Intersects(z.geom, ST_PointOnSurface(b.geom))
+    ORDER BY z.maks_wysokosc_zabudowy NULLS LAST, z.oznaczenie
+    LIMIT 1
+) s
+WHERE round(w.wysokosc_m, 2) > round(s.maks_wysokosc_zabudowy, 2)
+ORDER BY w.wysokosc_m - s.maks_wysokosc_zabudowy DESC;
+```
+
 ## 6. Zapis importu
 
 Importer (`spacerownik.db.bulk`) zapisuje wiersze przez `COPY`, strumieniowo z mapperów, z geometrią jako EWKB

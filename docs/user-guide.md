@@ -2,7 +2,8 @@
 
 Spacerownik pokazuje w przeglądarce mapę Częstochowy z działkami i budynkami z ewidencji (EGiB), adresami
 (EMUiA) i strefami planu ogólnego. Po kliknięciu działki panel pokazuje jej dane, budynki i części działki
-w strefach planu z parametrami zabudowy. W widoku 3D budynki są bryłami o wysokości z modeli 3D GUGiK.
+w strefach planu z parametrami zabudowy i oceną zgodności zabudowy ze strefą. W widoku 3D budynki są bryłami
+o wysokości z modeli 3D GUGiK, a wybrana działka – bryłą dopuszczalnej zabudowy.
 
 !!! warning "Plan ogólny to dane badawcze"
     Plan ogólny Częstochowy w bazie jest nieobowiązujący. Parametry stref i profile służą do analiz i nie są
@@ -30,7 +31,7 @@ Ekran składa się z:
 | baner (pod paskiem) | stan danych: pusta baza z przyciskiem **Zasil bazę**, postęp zasilenia albo ostrzeżenie o danych badawczych |
 | mapa | podkład OpenStreetMap, warstwy Spacerownika, przyciski powiększenia i kompas (lewy górny róg) oraz skala (prawy dolny róg) |
 | panel po prawej | dane wskazanego obiektu; na początku podpowiedź „Kliknij działkę lub budynek na mapie albo wyszukaj adres.” |
-| okienko **Warstwy** | przełączniki warstw, przełącznik **Widok 3D budynków** i legendy |
+| okienko **Warstwy** | przełączniki warstw, przełączniki **Widok 3D budynków**, **Bryła dopuszczalnej zabudowy** i **Przekroczenia wysokości** oraz legendy |
 
 Na telefonie panel i okienko warstw układają się pod mapą.
 
@@ -77,6 +78,40 @@ przeglądarka zapamiętuje do następnej wizyty.
 - Budynki, jak w 2D, pojawiają się od poziomu 14. Odznaczenie warstwy **Budynki** ukrywa też bryły.
 - Bryły stoją na poziomie mapy, bez rzeźby terenu; wysokość to wysokość budynku nad terenem, nie n.p.m.
 
+### 2.2. Bryła dopuszczalnej zabudowy
+
+![Zgodność ze strefą w panelu działki i bryła dopuszczalnej zabudowy](img/zgodnosc-bryla.png)
+
+Po wybraniu działki widok 3D pokazuje jej **bryłę dopuszczalnej zabudowy**: każdą część działki leżącą w strefie
+planu wyciągniętą do maksymalnej wysokości zabudowy tej strefy, jako półprzezroczystą niebieską bryłę z przerywanym
+obrysem. Działka w kilku strefach ma kilka brył o różnych wysokościach. Część w strefie bez limitu wysokości ma
+tylko obrys na ziemi.
+
+- Przełącznik **Bryła dopuszczalnej zabudowy** (pod **Widok 3D budynków**) działa tylko w widoku 3D, w 2D jest
+  nieaktywny. Domyślnie jest włączony; przeglądarka zapamiętuje wybór.
+- Bryła pokazuje tylko limit wysokości: plan ogólny nie określa kształtu ani położenia budynku na działce.
+  Dopuszczalne pole zabudowy i powierzchnię kondygnacji podaje panel działki (rozdział 4).
+- Bryła znika przy wyborze innego obiektu (budynku, strefy, regulacji) i przy wyborze innej działki zostaje
+  zastąpiona jej bryłą.
+
+### 2.3. Przekroczenia wysokości
+
+Zaznaczenie **Przekroczenia wysokości** koloruje budynki w 2D i w 3D według wysokości wobec limitu strefy planu
+(legenda pod przełącznikami):
+
+| Kolor | Znaczenie |
+|---|---|
+| fioletowy | wysokość budynku ponad maksymalną wysokość zabudowy strefy |
+| zielony | wysokość w limicie strefy (równa limitowi po zaokrągleniu do 0,01 m też) |
+| szary | bez oceny: budynek poza strefą planu, strefa bez limitu wysokości albo budynek bez wysokości |
+
+- Strefą budynku jest strefa, w której leży punkt wewnątrz jego obrysu; punkt na granicy dwóch stref daje strefę
+  z niższym limitem. To przegląd całego miasta: dokładną ocenę części działki w strefie, z budynkami przyciętymi
+  do tej części, daje panel działki.
+- Wysokość jest z modeli LoD1 albo szacowana (pomarańczowe bryły w zwykłym widoku 3D) – przy szacowanej wynik
+  jest orientacyjny.
+- Wybrany budynek zostaje czerwony. Przeglądarka zapamiętuje wybór przełącznika.
+
 ## 3. Wskazywanie obiektów na mapie
 
 Kliknięcie mapy:
@@ -106,11 +141,55 @@ Panel działki zawiera:
     - akt planowania.
 
     Brak wartości parametru oznacza „—”. Działka poza planem ma komunikat „Działka nie leży w żadnej strefie planu.”
+
+    Pod parametrami każdej strefy jest sekcja **Zgodność ze strefą** (opis niżej).
 3. **Regulacje:** obszary regulacji przecinające działkę z polem części wspólnej.
 4. **Budynki:** budynki na działce z polem obrysu, liczbą kondygnacji nadziemnych i wysokością (dopisek
    „(szacowana)” przy wysokości domyślnej).
 
 Oznaczenie strefy, oznaczenie regulacji i identyfikator budynku są odnośnikami – otwierają panel tego obiektu.
+
+### 4.1. Zgodność ze strefą
+
+Sekcja ocenia istniejącą zabudowę części działki w strefie wobec parametrów tej strefy. Działka w kilku strefach
+jest oceniana osobno w każdej części, a budynki są przycinane do części (budynek na granicy stref liczy się
+w każdej części tylko swoim kawałkiem). Tabela ma kolumny **Parametr**, **Limit**, **Stan** i **Wynik**:
+
+| Parametr | Stan (z zabudowy części działki) | Limit strefy |
+|---|---|---|
+| Wysokość zabudowy | wysokość najwyższego budynku w części (m) | ≤ maksymalna wysokość zabudowy |
+| Udział powierzchni zabudowy | suma obrysów budynków w części przez pole części (%) | ≤ maksymalny udział |
+| Nadziemna intensywność zabudowy | suma obrysów razy liczba kondygnacji nadziemnych przez pole części | ≤ maksymalna intensywność |
+| Powierzchnia biologicznie czynna | – (wymaganie pokazywane bez oceny) | ≥ minimalny udział |
+
+Wynik:
+
+- **zgodny** (zielony) – stan nie przekracza limitu; wartość równa limitowi po zaokrągleniu do dwóch miejsc
+  po przecinku jest zgodna;
+- **przekroczony** (czerwony) – stan ponad limit;
+- **brak limitu** – strefa nie określa tego parametru;
+- **brak danych** – nie da się policzyć stanu, np. budynek w części nie ma wysokości;
+- **nie oceniany** – powierzchnia biologicznie czynna: w danych nie ma powierzchni utwardzonych, więc pokazujemy
+  tylko wymagane minimum.
+
+Gwiazdka `*` przy stanie oznacza wartość szacowaną: z wysokości szacowanej budynku albo z liczby kondygnacji
+policzonej z wysokości (3 m na kondygnację). Dane EGiB Częstochowy nie podają kondygnacji, więc intensywność jest
+w praktyce zawsze szacowana.
+
+Pod tabelą:
+
+- **Dopuszczalna zabudowa** – maksymalny udział powierzchni zabudowy razy pole części, w nawiasie obecne pole
+  zabudowy (np. „166 m² (jest 164 m²)”);
+- **Dopuszczalna powierzchnia kondygnacji** – maksymalna intensywność razy pole części (suma pól kondygnacji
+  nadziemnych);
+- **Bryła dopuszczalnej zabudowy** – limit wysokości bryły widocznej w widoku 3D (rozdział 2.2).
+
+Jeśli ocena się nie wczyta, sekcja podaje „Nie udało się wczytać oceny zgodności.”, a reszta panelu działa.
+
+!!! note "Ocena orientacyjna"
+    Ocena liczy wskaźniki z geometrii EGiB i wysokości z modeli 3D na nieobowiązującym planie (dane badawcze).
+    Nie uwzględnia sposobu liczenia wskaźników z przepisów (np. kondygnacji w poddaszu ani powierzchni
+    biologicznie czynnej) i nie zastępuje analizy urbanistycznej.
 
 ## 5. Panel budynku, strefy i regulacji
 
@@ -205,6 +284,8 @@ Endpointy używane przez mapę opisuje [Opis API](api.md).
   dostaje wysokość bryły, która najbardziej się z nim pokrywa; budynek bez takiej bryły ma wysokość szacowaną
   (w Częstochowie ok. 13 tys. z 62 tys.).
 - Plan ogólny Częstochowy jest nieobowiązujący i służy wyłącznie jako dane badawcze.
+- Zgodność ze strefą, bryła dopuszczalnej zabudowy i przekroczenia wysokości są wyliczane z tych danych i są
+  orientacyjne (rozdział 4.1).
 - Podkład mapy: © współtwórcy OpenStreetMap.
 
 Szczegóły: [Źródła danych](data-sources.md).

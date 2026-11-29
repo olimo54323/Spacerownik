@@ -134,6 +134,18 @@ def test_3d_view_toggle_and_height_legend_exist_with_fallback_height_as_in_datab
     assert re.search(r"const FALLBACK_HEIGHT_M = ([\d.]+);", script).group(1) == f"{DEFAULT_HEIGHT_M:g}"
 
 
+def test_tile_addresses_carry_tile_version_against_stale_browser_cache():
+    script = (WEB / "app.js").read_text(encoding="utf-8")
+
+    # Kafelki są w pamięci przeglądarki (TILE_CACHE_CONTROL), więc adres musi się zmienić razem z atrybutami
+    assert "max-age" in map_api.TILE_CACHE_CONTROL
+    assert re.search(r"^const TILE_VERSION = \d+;", script, flags=re.MULTILINE)
+    addresses = re.findall(r"`\$\{window\.location\.origin\}\$\{API\.tiles\}[^`]*`", script)
+    assert len(addresses) == 2, addresses  # źródło warstwy i przeładowanie po zasileniu
+    for address in addresses:
+        assert "?v=${TILE_VERSION}" in address, address
+
+
 def test_height_excess_toggle_colours_buildings_by_tile_attribute():
     index = (WEB / "index.html").read_text(encoding="utf-8")
     script = (WEB / "app.js").read_text(encoding="utf-8")

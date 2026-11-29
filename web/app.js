@@ -27,6 +27,9 @@ const IMPORT_POLL_MS = 2000;
 
 // Poziom minimalny warstwy jak w spacerownik.queries.tiles – poniżej API zwraca pusty kafelek
 const TILE_LAYERS = { strefy: 10, regulacje: 12, dzialki: 14, budynki: 14 };
+// Wersja kafelków w adresie: kafelki są w pamięci przeglądarki przez godzinę (Cache-Control), więc po zmianie
+// atrybutów warstwy w spacerownik.queries.tiles stare kafelki mieszałyby się z nowymi – wtedy podbić wersję
+const TILE_VERSION = 2;
 
 // Widok 3D: bryły budynków o wysokości z kafelka (atrybuty wysokosc i zrodlo_wysokosci) na mapie pochylonej o PITCH_3D
 const BUILDING_3D_LAYER = "budynki-3d";
@@ -184,7 +187,7 @@ function tileSource(layer) {
   // Pełny adres: MapLibre nie rozwija względnych szablonów kafelków; nawiasy {z}/{x}/{y} muszą zostać dosłownie
   return {
     type: "vector",
-    tiles: [`${window.location.origin}${API.tiles}/${layer}/{z}/{x}/{y}.pbf`],
+    tiles: [`${window.location.origin}${API.tiles}/${layer}/{z}/{x}/{y}.pbf?v=${TILE_VERSION}`],
     minzoom: TILE_LAYERS[layer],
     maxzoom: TILE_MAX_ZOOM,
   };
@@ -395,7 +398,9 @@ function bounds(geometry) {
 function reloadTiles() {
   const stamp = Date.now();
   for (const layer of Object.keys(TILE_LAYERS)) {
-    map.getSource(layer).setTiles([`${window.location.origin}${API.tiles}/${layer}/{z}/{x}/{y}.pbf?t=${stamp}`]);
+    map
+      .getSource(layer)
+      .setTiles([`${window.location.origin}${API.tiles}/${layer}/{z}/{x}/{y}.pbf?v=${TILE_VERSION}&t=${stamp}`]);
   }
 }
 
