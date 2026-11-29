@@ -23,6 +23,7 @@ from spacerownik.queries import filters
 from spacerownik.queries.buildings import building, building_at, building_for_address
 from spacerownik.queries.compliance import ComplianceStatus, Parameter, parcel_compliance
 from spacerownik.queries.dictionaries import Dictionary, entries
+from spacerownik.queries.envelope import parcel_envelope
 from spacerownik.queries.filters import AddressFilter, BuildingFilter, ParcelFilter, PlanFilter, PlanObject
 from spacerownik.queries.parcels import parcel_at, parcel_details
 from spacerownik.queries.plan import regulation, zone
@@ -253,6 +254,34 @@ def test_building_without_height_gives_lack_of_data_and_unknown_parcel_none(conn
     assert indicators[Parameter.INTENSYWNOSC][1] is None
     assert indicators[Parameter.UDZIAL_ZABUDOWY][1] == 25.0
     assert parcel_compliance(conn, "246401_1.9999.999") is None
+
+
+def test_envelope_is_parcel_part_in_zone_with_zone_height_limit(conn):
+    [part] = parcel_envelope(conn, "246401_1.9999.1")
+
+    assert (part.oznaczenie, part.lokalny_id, part.dane_badawcze, part.wysokosc_m) == ("1SU", "1POG-1SU", True, 24.0)
+    assert part.pole_m2 == pytest.approx(200.0)
+    assert part.geometry["type"] == "MultiPolygon"
+    # Strefa próbki nie określa udziałów ani intensywności
+    assert part.maks_pole_zabudowy_m2 is None
+    assert part.maks_powierzchnia_kondygnacji_m2 is None
+    assert part.min_pole_biologicznie_czynne_m2 is None
+
+
+def test_envelope_allowed_areas_from_zone_parameters_and_unknown_parcel(conn):
+    conn.execute(
+        "UPDATE public.strefa_planistyczna SET maks_udzial_powierzchni_zabudowy = 40,"
+        " maks_nadziemna_intensywnosc_zabudowy = 1.2, min_udzial_powierzchni_biologicznie_czynnej = 30"
+        " WHERE lokalny_id = '1POG-1SU'"
+    )
+
+    [part] = parcel_envelope(conn, "246401_1.9999.1")
+
+    # Część 200 m²: 40% zabudowy, intensywność 1,2 i 30% powierzchni biologicznie czynnej
+    assert part.maks_pole_zabudowy_m2 == pytest.approx(80.0)
+    assert part.maks_powierzchnia_kondygnacji_m2 == pytest.approx(240.0)
+    assert part.min_pole_biologicznie_czynne_m2 == pytest.approx(60.0)
+    assert parcel_envelope(conn, "246401_1.9999.999") is None
 
 
 def test_building_for_address_inside_outline_and_nearest(conn):

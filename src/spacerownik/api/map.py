@@ -8,14 +8,25 @@ Współrzędne `lon`/`lat` i geometrie GeoJSON są w WGS 84 (EPSG:4326).
 
 from collections.abc import Callable
 from datetime import date, datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
 from psycopg_pool import ConnectionPool
 from pydantic import BaseModel, ConfigDict, Field
 
 from spacerownik.api.deps import DB_TIMEOUT_S, get_pool
-from spacerownik.queries import buildings, compliance, dictionaries, filters, parcels, plan, search, status, tiles
+from spacerownik.queries import (
+    buildings,
+    compliance,
+    dictionaries,
+    envelope,
+    filters,
+    parcels,
+    plan,
+    search,
+    status,
+    tiles,
+)
 from spacerownik.queries.compliance import ComplianceStatus, Parameter
 
 router = APIRouter(prefix="/api", tags=["map"])
@@ -126,6 +137,34 @@ class ParcelComplianceResponse(_FromQuery):
     strefy: list[ZoneComplianceResponse]
     # Wysokość kondygnacji przy szacowaniu kondygnacji z wysokości budynku (intensywność zabudowy)
     wysokosc_kondygnacji_m: float = compliance.FLOOR_HEIGHT_M
+
+
+class EnvelopePropertiesResponse(_FromQuery):
+    """Część działki w strefie: limit wysokości bryły i dopuszczalne pola; `null`, gdy strefa nie określa parametru."""
+
+    oznaczenie: str
+    symbol: str
+    lokalny_id: str | None
+    dane_badawcze: bool
+    pole_m2: float
+    wysokosc_m: float | None
+    maks_pole_zabudowy_m2: float | None
+    maks_powierzchnia_kondygnacji_m2: float | None
+    min_pole_biologicznie_czynne_m2: float | None
+
+
+class EnvelopeFeatureResponse(BaseModel):
+    type: Literal["Feature"] = "Feature"
+    geometry: dict[str, Any] | None
+    properties: EnvelopePropertiesResponse
+
+
+class EnvelopeResponse(BaseModel):
+    """GeoJSON FeatureCollection części działki w strefach (wprost jako źródło danych mapy)."""
+
+    type: Literal["FeatureCollection"] = "FeatureCollection"
+    id_dzialki: str
+    features: list[EnvelopeFeatureResponse]
 
 
 class BuildingResponse(_FromQuery):
@@ -255,6 +294,27 @@ def parcel_compliance(
     Działka poza planem ma pustą listę `strefy`. Plan z `dane_badawcze` jest nieobowiązujący: wynik to analiza,
     a nie ocena stanu prawnego."""
     return _found(_query(pool, compliance.parcel_compliance, id), f"działki {id}")
+
+
+@router.get(
+    "/parcel/envelope",
+    response_model=EnvelopeResponse,
+    summary="Bryła dopuszczalnej zabudowy działki",
+    responses=NOT_FOUND,
+)
+def parcel_envelope(
+    pool: Pool, id: Annotated[str, Query(max_length=250, description="Identyfikator działki, np. 246401_1.0095.58/4")]
+) -> EnvelopeResponse:
+    """Części działki w strefach planu ogólnego jako GeoJSON FeatureCollection: `wysokosc_m` to limit wysokości
+    zabudowy strefy (bryła pokazuje górną granicę, a nie kształt zabudowy), a pola dopuszczalne wynikają z udziałów
+    i intensywności strefy. Działka poza planem ma pustą listę `features`. Plan z `dane_badawcze` jest
+    nieobowiązujący."""
+    parts = _found(_query(pool, envelope.parcel_envelope, id), f"działki {id}")
+    features = [
+        EnvelopeFeatureResponse(geometry=part.geometry, properties=EnvelopePropertiesResponse.model_validate(part))
+        for part in parts
+    ]
+    return EnvelopeResponse(id_dzialki=id, features=features)
 
 
 @router.get("/buildings/at", response_model=BuildingResponse, summary="Budynek w punkcie", responses=NOT_FOUND)

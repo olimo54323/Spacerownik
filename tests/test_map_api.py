@@ -20,6 +20,7 @@ from spacerownik.queries.compliance import (
     ZoneCompliance,
 )
 from spacerownik.queries.dictionaries import Dictionary, DictionaryEntry
+from spacerownik.queries.envelope import EnvelopePart
 from spacerownik.queries.filters import AddressFilter, BuildingFilter, ParcelFilter, PlanFilter, PlanObject
 from spacerownik.queries.parcels import Parcel, ParcelBuilding, ParcelDetails, ParcelRegulation, ZonePart
 from spacerownik.queries.plan import Regulation, Zone
@@ -88,6 +89,7 @@ def calls(monkeypatch):
     monkeypatch.setattr(map_api.buildings, "building", fake("building"))
     monkeypatch.setattr(map_api.status, "data_status", fake("data_status"))
     monkeypatch.setattr(map_api.compliance, "parcel_compliance", fake("parcel_compliance"))
+    monkeypatch.setattr(map_api.envelope, "parcel_envelope", fake("parcel_envelope"))
     return recorded
 
 
@@ -464,3 +466,47 @@ def test_parcel_outside_plan_has_empty_zone_list(client, calls):
     body = client().get("/api/parcel/compliance", params={"id": "246401_1.9999.3"}).json()
 
     assert body == {"id_dzialki": "246401_1.9999.3", "strefy": [], "wysokosc_kondygnacji_m": 3.0}
+
+
+def test_parcel_envelope_is_feature_collection_of_zone_parts(client, calls):
+    calls.result = [
+        EnvelopePart("345SJ", "SJ", "1POG-345SJ", True, 553.5, 10.0, 166.05, 332.1, 166.05, SQUARE),
+        EnvelopePart("12SN", "SN", "1POG-12SN", True, 20.0, None, None, None, 6.0, SQUARE),
+    ]
+
+    response = client().get("/api/parcel/envelope", params={"id": "246401_1.0095.58/4"})
+
+    body = response.json()
+    assert response.status_code == 200
+    assert calls == [("parcel_envelope", "246401_1.0095.58/4")]
+    assert (body["type"], body["id_dzialki"]) == ("FeatureCollection", "246401_1.0095.58/4")
+    first, second = body["features"]
+    assert (first["type"], first["geometry"]) == ("Feature", SQUARE)
+    assert first["properties"] == {
+        "oznaczenie": "345SJ",
+        "symbol": "SJ",
+        "lokalny_id": "1POG-345SJ",
+        "dane_badawcze": True,
+        "pole_m2": 553.5,
+        "wysokosc_m": 10.0,
+        "maks_pole_zabudowy_m2": 166.05,
+        "maks_powierzchnia_kondygnacji_m2": 332.1,
+        "min_pole_biologicznie_czynne_m2": 166.05,
+    }
+    # Strefa bez limitu wysokości: część zwracana, ale bez wysokości bryły
+    assert (second["properties"]["wysokosc_m"], second["properties"]["maks_pole_zabudowy_m2"]) == (None, None)
+
+
+def test_parcel_envelope_of_unknown_parcel_is_404(client, calls):
+    response = client().get("/api/parcel/envelope", params={"id": "246401_1.9999.999"})
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Brak działki 246401_1.9999.999."}
+
+
+def test_parcel_outside_plan_has_empty_envelope(client, calls):
+    calls.result = []
+
+    body = client().get("/api/parcel/envelope", params={"id": "246401_1.9999.3"}).json()
+
+    assert body == {"type": "FeatureCollection", "id_dzialki": "246401_1.9999.3", "features": []}
