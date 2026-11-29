@@ -21,6 +21,7 @@ from spacerownik.importers.report import ImportReport
 from spacerownik.importers.sources import WfsLayer, WfsTarget
 from spacerownik.queries import filters
 from spacerownik.queries.buildings import building, building_at, building_for_address
+from spacerownik.queries.compliance import ComplianceStatus, Parameter, parcel_compliance
 from spacerownik.queries.dictionaries import Dictionary, entries
 from spacerownik.queries.filters import AddressFilter, BuildingFilter, ParcelFilter, PlanFilter, PlanObject
 from spacerownik.queries.parcels import parcel_at, parcel_details
@@ -202,6 +203,56 @@ def test_parcel_buildings_have_height(conn):
     [found] = parcel_details(conn, "246401_1.9999.1").buildings
 
     assert (found.wysokosc_m, found.zrodlo_wysokosci) == (Decimal("6.50"), "lod1")
+
+
+def _indicators(conn: psycopg.Connection) -> dict[Parameter, tuple]:
+    """Wskaźniki jedynej części działki 1 (strefa 1SU) jako (limit, wartość, status, szacowana)."""
+    [part] = parcel_compliance(conn, "246401_1.9999.1").strefy
+    return {
+        i.parametr: (i.limit, None if i.wartosc is None else round(i.wartosc, 4), i.status, i.szacowana)
+        for i in part.wskazniki
+    }
+
+
+def test_parcel_part_in_zone_is_compliant_with_height_limit(conn):
+    [part] = parcel_compliance(conn, "246401_1.9999.1").strefy
+
+    # Zachodnia połowa działki (200 m²) w 1SU; budynek 1 przycięty do części: 5 m × 10 m
+    assert (part.oznaczenie, part.lokalny_id, part.budynki, part.dane_badawcze) == ("1SU", "1POG-1SU", 1, True)
+    assert part.pole_m2 == pytest.approx(200.0)
+    assert _indicators(conn) == {
+        Parameter.WYSOKOSC: (24.0, 6.5, ComplianceStatus.ZGODNY, False),
+        Parameter.UDZIAL_ZABUDOWY: (None, 25.0, ComplianceStatus.BRAK_LIMITU, False),
+        # Bez kondygnacji w EGiB: 6,5 m / 3 m → 2 kondygnacje, 50 m² × 2 / 200 m²
+        Parameter.INTENSYWNOSC: (None, 0.5, ComplianceStatus.BRAK_LIMITU, True),
+        Parameter.POWIERZCHNIA_BIOLOGICZNIE_CZYNNA: (None, None, ComplianceStatus.BRAK_LIMITU, False),
+    }
+
+
+def test_parcel_part_exceeding_coverage_and_intensity_limits(conn):
+    conn.execute(
+        "UPDATE public.strefa_planistyczna SET maks_udzial_powierzchni_zabudowy = 20,"
+        " maks_nadziemna_intensywnosc_zabudowy = 0.4, min_udzial_powierzchni_biologicznie_czynnej = 30"
+        " WHERE lokalny_id = '1POG-1SU'"
+    )
+
+    indicators = _indicators(conn)
+
+    assert indicators[Parameter.UDZIAL_ZABUDOWY][2] is ComplianceStatus.PRZEKROCZONY
+    assert indicators[Parameter.INTENSYWNOSC][2] is ComplianceStatus.PRZEKROCZONY
+    assert indicators[Parameter.POWIERZCHNIA_BIOLOGICZNIE_CZYNNA] == (30.0, None, ComplianceStatus.NIE_OCENIANY, False)
+
+
+def test_building_without_height_gives_lack_of_data_and_unknown_parcel_none(conn):
+    conn.execute("DELETE FROM spacerownik.budynek_wysokosc WHERE id_budynku = '246401_1.9999.1_BUD'")
+
+    indicators = _indicators(conn)
+
+    assert indicators[Parameter.WYSOKOSC][1:3] == (None, ComplianceStatus.BRAK_DANYCH)
+    # Bez wysokości nie da się oszacować kondygnacji, ale pokrycie nadal się liczy
+    assert indicators[Parameter.INTENSYWNOSC][1] is None
+    assert indicators[Parameter.UDZIAL_ZABUDOWY][1] == 25.0
+    assert parcel_compliance(conn, "246401_1.9999.999") is None
 
 
 def test_building_for_address_inside_outline_and_nearest(conn):
