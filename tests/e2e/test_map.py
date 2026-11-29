@@ -7,6 +7,7 @@ próbek (pustej albo z prawdziwymi danymi) są pomijane.
 
 import json
 import os
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -114,6 +115,26 @@ def test_interface_has_envelope_and_height_excess_toggles_with_compliance_endpoi
     assert 'id="envelope-3d"' in page and 'id="height-excess"' in page
     assert '"bryla-3d"' in script and '"bryla-line"' in script
     assert '"/api/parcel/compliance"' in script and '"/api/parcel/envelope"' in script
+
+
+def test_interface_has_walk_mode_with_settings_dialog_and_minimap():
+    page = _get("/")[1].decode("utf-8")
+    script = _get("/app.js")[1].decode("utf-8")
+
+    walk = ("walk-start", "walk-resume", "walk-bar", "walk-stop")
+    minimap = ("minimap", "minimap-zoom-in", "minimap-zoom-out", "minimap-center", "minimap-resize")
+    switches = ("setting-showResearchInfo", "setting-showMinimap", "setting-walkCollision")
+    for element_id in (*walk, "settings-open", *minimap, *switches):
+        assert f'id="{element_id}"' in page, element_id
+    assert '<dialog id="settings"' in page
+    assert re.findall(r'data-tab="(\w+)"', page) == ["ogolne", "ruch", "kolorystyka"]
+    # Górny kąt wzroku na stałe poniżej 89,25° (od tego kąta MapLibre stawia środek mapy 10 km przed kamerą)
+    assert re.search(r"^const WALK_MAX_PITCH = 89;", script, flags=re.MULTILINE)
+    for key in ("walkSettings", "generalSettings", "walkPlace", "minimap"):
+        assert f'"spacerownik.{key}"' in script, key
+    # Mini-mapa bez obrotu i klawiatury (WASD steruje spacerem), kolizja z obrysów z kafelków budynków
+    assert "dragRotate: false," in script and "keyboard: false," in script
+    assert 'map.querySourceFeatures("budynki", { sourceLayer: "budynki" })' in script
 
 
 # --- wyszukiwarka ---
@@ -293,3 +314,38 @@ def test_tile_without_objects_is_empty(samples):
 
     assert status == 204
     assert body == b""
+
+
+def test_versioned_tile_url_returns_same_tile(samples):
+    # Interfejs dopisuje do adresów kafelków ?v=TILE_VERSION (omija pamięć przeglądarki po zmianie atrybutów),
+    # więc API musi ten parametr pomijać
+    script = _get("/app.js")[1].decode("utf-8")
+    version = re.search(r"^const TILE_VERSION = (\d+);", script, flags=re.MULTILINE).group(1)
+    [parcel] = _json("/api/search/dzialka", id=PARCEL_ID)
+    x, y = tile_for(parcel["lon"], parcel["lat"], 16)
+    path = f"/api/tiles/budynki/16/{x}/{y}.pbf"
+
+    plain_status, plain, _ = _get(path)
+    versioned_status, versioned, _ = _get(path, v=version)
+
+    assert (plain_status, versioned_status) == (200, 200)
+    assert versioned == plain
+
+
+# --- spacer ---
+
+
+def test_building_and_address_give_walk_start_data(samples):
+    # „Spacer przed budynkiem” liczy miejsce startu z obrysu z /api/building, a wynik adresowy daje punkt adresowy
+    # i budynek pod adresem
+    geometry = _json("/api/building", id=BUILDING_ID)["geometry"]
+    [address, *_] = [result for result in _json("/api/search", q="testowa 1") if result["kind"] == "adres"]
+
+    assert geometry["type"] in ("Polygon", "MultiPolygon")
+    polygons = [geometry["coordinates"]] if geometry["type"] == "Polygon" else geometry["coordinates"]
+    for rings in polygons:
+        outer = rings[0]
+        assert len(outer) >= 4 and outer[0] == outer[-1], outer
+    assert 18 < address["lon"] < 20 and 50 < address["lat"] < 51
+    if address["id_budynku"] is not None:
+        assert _get("/api/building", id=address["id_budynku"])[0] == 200
