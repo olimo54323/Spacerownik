@@ -68,8 +68,9 @@ const WALK_SETTINGS = {
 };
 const WALK_SETTINGS_KEY = "spacerownik.walkSettings";
 // Ustawienia ogólne (zakładka Ogólne) i ostatnio otwarta zakładka okna ustawień
-// showMinimap jest w zakładce Ruch, ale jako przełącznik (wartość logiczna) zapisuje się z ustawieniami ogólnymi
-const GENERAL_SETTINGS = { showResearchInfo: true, showMinimap: true };
+// showMinimap i walkCollision są w zakładce Ruch, ale jako przełączniki (wartości logiczne) zapisują się
+// z ustawieniami ogólnymi
+const GENERAL_SETTINGS = { showResearchInfo: true, showMinimap: true, walkCollision: true };
 const GENERAL_SETTINGS_KEY = "spacerownik.generalSettings";
 const SETTINGS_TAB_KEY = "spacerownik.settingsTab";
 const PITCH_DEG_S = 30;
@@ -92,6 +93,11 @@ const ADDRESS_MIN_OFFSET_M = 1;
 const WALK_PLACE_KEY = "spacerownik.walkPlace";
 const WALK_PLACE_SAVE_MS = 2000;
 // Mini-mapa w spacerze: północ u góry, środek w miejscu spacerowicza (ok. 300 m szerokości przy 200 px)
+// Kolizja ze ścianami: odstęp oka od ściany, promień listy obrysów wokół spacerowicza i droga, po której lista
+// jest odświeżana (promień musi objąć drogę do odświeżenia i najdłuższy krok jednej klatki)
+const WALL_MARGIN_M = 0.4;
+const COLLISION_RADIUS_M = 60;
+const COLLISION_REFRESH_M = 20;
 const MINIMAP_ZOOM = 17;
 const MINIMAP_ZOOM_MIN = 13;
 const MINIMAP_ZOOM_MAX = 19;
@@ -793,6 +799,7 @@ function updateWalkBar() {
 
 /** Rozpoczyna spacer w punkcie (LngLat) z podanym kierunkiem; w trakcie spaceru tylko przenosi spacerowicza. */
 function startWalk(lngLat, bearing = map.getBearing()) {
+  walls = null;
   if (walk) {
     Object.assign(walk, { lng: lngLat.lng, lat: lngLat.lat, bearing, dirty: true });
     return;
@@ -871,14 +878,74 @@ function stepWalk(now) {
     const angle = radians(walk.bearing);
     const north = (forward * Math.cos(angle) - side * Math.sin(angle)) * step;
     const east = (forward * Math.sin(angle) + side * Math.cos(angle)) * step;
-    walk.lat += north / METERS_PER_DEGREE;
-    walk.lng += east / (METERS_PER_DEGREE * Math.cos(radians(walk.lat)));
+    moveWalker(east / (METERS_PER_DEGREE * Math.cos(radians(walk.lat))), north / METERS_PER_DEGREE);
     walk.dirty = false;
     placeWalkCamera();
     updateWalkBar();
   }
   if (now - walk.savedAt >= WALK_PLACE_SAVE_MS) saveWalkPlace();
   walk.frame = requestAnimationFrame(stepWalk);
+}
+
+// --- kolizja ze ścianami ---
+
+// Obrysy budynków wokół spacerowicza (pierścienie w lokalnych metrach); null – do odświeżenia przy następnym kroku
+let walls = null;
+
+/** Obrysy budynków z załadowanych kafelków, których prostokąt otaczający sięga COLLISION_RADIUS_M od spacerowicza. */
+function loadWalls() {
+  const local = localMeters({ lng: walk.lng, lat: walk.lat });
+  const near = (values) => Math.min(...values) <= COLLISION_RADIUS_M && Math.max(...values) >= -COLLISION_RADIUS_M;
+  const polygons = [];
+  for (const feature of map.querySourceFeatures("budynki", { sourceLayer: "budynki" })) {
+    for (const rings of polygonsOf(feature.geometry)) {
+      const projected = rings.map((ring) => ring.map(local.toXY));
+      // Zewnętrzny pierścień wyznacza prostokąt otaczający wielokąta
+      if (near(projected[0].map(([x]) => x)) && near(projected[0].map(([, y]) => y))) polygons.push(projected);
+    }
+  }
+  walls = { local, polygons };
+}
+
+/** Odległość punktu od odcinka (współrzędne w metrach). */
+function distanceToSegment([px, py], [ax, ay], [bx, by]) {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const squared = dx * dx + dy * dy;
+  const t = squared ? clamp(((px - ax) * dx + (py - ay) * dy) / squared, 0, 1) : 0;
+  return Math.hypot(px - ax - t * dx, py - ay - t * dy);
+}
+
+/** Punkt (lng, lat) w obrysie budynku albo bliżej ściany niż WALL_MARGIN_M. */
+function blockedByWall({ lng, lat }) {
+  const point = walls.local.toXY([lng, lat]);
+  const nearEdge = (ring) =>
+    ring.some((vertex, i) => i > 0 && distanceToSegment(point, ring[i - 1], vertex) < WALL_MARGIN_M);
+  return walls.polygons.some((rings) => insidePolygon(point, rings) || rings.some(nearEdge));
+}
+
+/**
+ * Przesuwa spacerowicza o (dLng, dLat). Przy włączonej kolizji ściana zatrzymuje krok, a przy skośnym podejściu
+ * spacerowicz ślizga się wzdłuż niej (sama składowa północ–południe albo wschód–zachód).
+ */
+function moveWalker(dLng, dLat) {
+  if (!dLng && !dLat) return;
+  if (generalSettings.walkCollision) {
+    if (!walls || Math.hypot(...walls.local.toXY([walk.lng, walk.lat])) > COLLISION_REFRESH_M) loadWalls();
+    // W budynku albo przy ścianie (start „Spacer stąd”, przeniesienie, wznowienie) ruch jest wolny, żeby dało się wyjść
+    if (!blockedByWall(walk)) {
+      const moves = [
+        [dLng, dLat],
+        [0, dLat],
+        [dLng, 0],
+      ];
+      const free = moves.find(([x, y]) => (x || y) && !blockedByWall({ lng: walk.lng + x, lat: walk.lat + y }));
+      if (!free) return;
+      [dLng, dLat] = free;
+    }
+  }
+  walk.lng += dLng;
+  walk.lat += dLat;
 }
 
 /** Zapisuje miejsce trwającego spaceru (położenie, kierunek, pochylenie) do powrotu przyciskiem „Wróć do spaceru”. */
@@ -983,6 +1050,10 @@ function setupWalk() {
   $("walk-start").addEventListener("click", () => startWalk(map.getCenter()));
   $("walk-resume").addEventListener("click", resumeWalk);
   $("walk-stop").addEventListener("click", stopWalk);
+  // Nowe kafelki budynków (np. dalsze po przejściu kawałka) – lista obrysów do kolizji odświeżana przy następnym kroku
+  map.on("sourcedata", (event) => {
+    if (walk && event.sourceId === "budynki" && event.tile) walls = null;
+  });
   document.addEventListener("keydown", (event) => {
     // Przy otwartym oknie ustawień klawisze należą do okna (Esc zamyka okno, nie spacer)
     if (!walk || $("settings").open) return;
@@ -1085,12 +1156,20 @@ function setupSettings() {
   const minimapSwitch = $("setting-showMinimap");
   minimapSwitch.checked = generalSettings.showMinimap;
   minimapSwitch.addEventListener("change", () => setGeneralSetting("showMinimap", minimapSwitch.checked));
-  // Przywraca ustawienia zakładki Ruch: liczby spaceru i przełącznik mini-mapy
+  const collisionSwitch = $("setting-walkCollision");
+  collisionSwitch.checked = generalSettings.walkCollision;
+  collisionSwitch.addEventListener("change", () => setGeneralSetting("walkCollision", collisionSwitch.checked));
+  // Przywraca ustawienia zakładki Ruch: liczby spaceru oraz przełączniki mini-mapy i kolizji
   $("settings-reset").addEventListener("click", () => {
     for (const [name, setting] of Object.entries(WALK_SETTINGS)) setWalkSetting(name, setting.value);
     renderWalkSettings();
-    minimapSwitch.checked = GENERAL_SETTINGS.showMinimap;
-    setGeneralSetting("showMinimap", GENERAL_SETTINGS.showMinimap);
+    for (const [name, element] of [
+      ["showMinimap", minimapSwitch],
+      ["walkCollision", collisionSwitch],
+    ]) {
+      element.checked = GENERAL_SETTINGS[name];
+      setGeneralSetting(name, GENERAL_SETTINGS[name]);
+    }
   });
 }
 

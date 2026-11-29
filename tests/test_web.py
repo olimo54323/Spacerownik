@@ -287,6 +287,39 @@ def test_walk_starts_before_building_from_panels_and_resumes_stored_place():
     assert "localStorage.setItem(WALK_PLACE_KEY" in script and "storedObject(WALK_PLACE_KEY)" in script
 
 
+def test_wall_collision_constants_fit_walk_start_and_fastest_step():
+    script = (WEB / "app.js").read_text(encoding="utf-8")
+
+    def constant(name: str) -> float:
+        return float(re.search(rf"^const {name} = ([\d.]+);", script, flags=re.MULTILINE).group(1))
+
+    # Start przed budynkiem i punkt adresowy odsunięty od ściany nie mogą być od razu zablokowane
+    margin = constant("WALL_MARGIN_M")
+    assert 0 < margin < constant("ADDRESS_MIN_OFFSET_M") < constant("WALK_START_DISTANCE_M")
+    # Lista obrysów obejmuje drogę do odświeżenia i najdłuższy krok (największa prędkość biegu, klatka 0,1 s)
+    longest_step = _walk_settings(script)["runSpeed"]["max"] * 0.1
+    assert "Math.min((now - walk.last) / 1000, 0.1)" in script
+    assert constant("COLLISION_RADIUS_M") > constant("COLLISION_REFRESH_M") + longest_step + margin
+
+
+def test_wall_collision_switch_and_walk_step_use_building_tiles():
+    index = (WEB / "index.html").read_text(encoding="utf-8")
+    script = (WEB / "app.js").read_text(encoding="utf-8")
+
+    walk_tab = re.search(r'<section data-panel="ruch"(.*?)</section>', index, flags=re.DOTALL).group(1)
+    assert 'id="setting-walkCollision"' in walk_tab and '$("setting-walkCollision")' in script
+    assert re.search(r"^const GENERAL_SETTINGS = \{[^}]*walkCollision: true", script, flags=re.MULTILINE)
+    # Krok spaceru przechodzi przez kolizję, a obrysy pochodzą z kafelków budynków
+    step = re.search(r"function stepWalk\(now\) \{(.*?)\n\}", script, flags=re.DOTALL).group(1)
+    assert "moveWalker(" in step and "walk.lng +=" not in step
+    move = re.search(r"function moveWalker\(dLng, dLat\) \{(.*?)\n\}", script, flags=re.DOTALL).group(1)
+    assert "generalSettings.walkCollision" in move and "blockedByWall(" in move
+    assert 'map.querySourceFeatures("budynki", { sourceLayer: "budynki" })' in script
+    # Przeniesienie spacerowicza i nowe kafelki budynków odświeżają listę obrysów
+    assert re.search(r"function startWalk\(.*\) \{\s+walls = null;", script)
+    assert 'event.sourceId === "budynki" && event.tile) walls = null;' in script
+
+
 def test_walk_start_constants_are_reasonable():
     script = (WEB / "app.js").read_text(encoding="utf-8")
 
