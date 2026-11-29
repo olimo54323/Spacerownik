@@ -57,17 +57,30 @@ const EXCESS_KEY = "spacerownik.heightExcess";
 // Tryb spaceru: kamera na wysokości oczu nad punktem, ruch klawiszami i obrót myszą (rozpoznanie E7.0).
 // Podłożem jest podkład OSM i płaskie warstwy mapy, budynki są bryłami jak w widoku 3D
 const EYE_HEIGHT_M = 1.7;
-// Prędkości jak w teście E7.0 (szybciej niż pieszy 1,4 m/s – przemieszczanie się po mieście, a nie symulacja chodu)
-const WALK_SPEED_MS = 5;
-const RUN_SPEED_MS = 20;
-const TURN_DEG_S = 60;
+// Ustawienia ruchu w spacerze (okno Ustawienia, zakładka Ruch): wartość domyślna i zakres suwaka; zapamiętywane
+// w przeglądarce. Prędkości to przemieszczanie się po mieście, a nie symulacja kroku pieszego (ok. 1,4 m/s)
+const WALK_SETTINGS = {
+  walkSpeed: { label: "Prędkość chodu", unit: "m/s", value: 10, min: 1, max: 50, step: 1 },
+  runSpeed: { label: "Prędkość z Shift", unit: "m/s", value: 30, min: 2, max: 100, step: 1 },
+  // Skala jak w grach; setna część to stopnie obrotu na piksel ruchu myszy (20 → 0,2°/px)
+  mouseSensitivity: { label: "Czułość myszy", unit: "", value: 20, min: 5, max: 100, step: 1 },
+  turnSpeed: { label: "Obrót strzałkami", unit: "°/s", value: 60, min: 15, max: 180, step: 5 },
+};
+const WALK_SETTINGS_KEY = "spacerownik.walkSettings";
+// Ustawienia ogólne (zakładka Ogólne) i ostatnio otwarta zakładka okna ustawień
+const GENERAL_SETTINGS = { showResearchInfo: true };
+const GENERAL_SETTINGS_KEY = "spacerownik.generalSettings";
+const SETTINGS_TAB_KEY = "spacerownik.settingsTab";
 const PITCH_DEG_S = 30;
-const MOUSE_DEG_PX = 0.2;
-// Pochylenie od 89,25° stawia środek mapy 10 km przed kamerą i psuje kolejne ustawienia – patrzymy najwyżej 88°
-const WALK_PITCH = { min: 60, max: 88, start: 85 };
+// Dolny kąt wzroku i pochylenie na starcie spaceru
+const WALK_PITCH = { min: 60, start: 85 };
+// Górny kąt wzroku na stałe: od 89,25° MapLibre stawia środek mapy 10 km przed kamerą (E7.0), a test
+// w przeglądarce pokazał, że powyżej 89° widok się rozpada
+const WALK_MAX_PITCH = 89;
 // Kamera 1,7 m nad ziemią to zoom ok. 21,5 (więcej na dużym ekranie); przy maxZoom 20 MapLibre podniósłby kamerę
 const WALK_MAX_ZOOM = 24;
-const WALK_MAX_PITCH = 95;
+// Zapas maxPitch mapy ponad górny kąt wzroku, żeby MapLibre nie przycinał kamery
+const WALK_PITCH_MARGIN = 5;
 const METERS_PER_DEGREE = 111320;
 // Gesty mapy wyłączane na czas spaceru (klawiatura mapy koliduje z WASD i strzałkami) i włączane po wyjściu
 const WALK_HANDLERS = [
@@ -521,6 +534,57 @@ let walk = null;
 const radians = (degrees) => (degrees * Math.PI) / 180;
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
+/** Obiekt JSON zapisany w przeglądarce pod kluczem; brak albo uszkodzony zapis – pusty obiekt. */
+function storedObject(key) {
+  try {
+    const stored = JSON.parse(localStorage.getItem(key));
+    return stored && typeof stored === "object" ? stored : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Ustawienia ruchu z przeglądarki, przycięte do zakresów; brak wartości – domyślna, nieznane klucze pomijane. */
+function loadWalkSettings() {
+  const stored = storedObject(WALK_SETTINGS_KEY);
+  return Object.fromEntries(
+    Object.entries(WALK_SETTINGS).map(([name, setting]) => {
+      const value = Number(stored[name]);
+      return [name, Number.isFinite(value) ? clamp(value, setting.min, setting.max) : setting.value];
+    }),
+  );
+}
+
+let walkSettings = loadWalkSettings();
+
+/** Zmienia ustawienie ruchu (przycięte do zakresu) i zapisuje je; pętla spaceru czyta je w każdej klatce. */
+function setWalkSetting(name, value) {
+  const setting = WALK_SETTINGS[name];
+  walkSettings[name] = clamp(Number.isFinite(value) ? value : setting.value, setting.min, setting.max);
+  localStorage.setItem(WALK_SETTINGS_KEY, JSON.stringify(walkSettings));
+}
+
+/** Ustawienia ogólne z przeglądarki; brak wartości albo zła wartość – domyślna. */
+function loadGeneralSettings() {
+  const stored = storedObject(GENERAL_SETTINGS_KEY);
+  return Object.fromEntries(
+    Object.entries(GENERAL_SETTINGS).map(([name, value]) => [name, typeof stored[name] === "boolean" ? stored[name] : value]),
+  );
+}
+
+let generalSettings = loadGeneralSettings();
+
+/** Stosuje ustawienia ogólne: informację o danych badawczych (baner i ramki w panelach) ukrywa klasa na body. */
+function applyGeneralSettings() {
+  document.body.classList.toggle("hide-research", !generalSettings.showResearchInfo);
+}
+
+function setGeneralSetting(name, value) {
+  generalSettings[name] = value;
+  localStorage.setItem(GENERAL_SETTINGS_KEY, JSON.stringify(generalSettings));
+  applyGeneralSettings();
+}
+
 /** Ustawia kamerę w oku spacerowicza. */
 function placeWalkCamera() {
   // MapLibre liczy kamerę od bieżącej wysokości środka mapy, a ta po patrzeniu w poziom bywa wysoko nad ziemią (E7.0)
@@ -562,7 +626,7 @@ function startWalk(lngLat, bearing = map.getBearing()) {
   $("view-3d").disabled = true;
   applyBuildingView();
   map.setMaxZoom(WALK_MAX_ZOOM);
-  map.setMaxPitch(WALK_MAX_PITCH);
+  map.setMaxPitch(WALK_MAX_PITCH + WALK_PITCH_MARGIN);
   map.setCenterClampedToGround(false);
   for (const name of WALK_HANDLERS) map[name].disable();
   map.getCanvasContainer().classList.add("walking");
@@ -602,9 +666,10 @@ function stepWalk(now) {
   const turn = pressed("ArrowRight") - pressed("ArrowLeft");
   const tilt = pressed("ArrowUp") - pressed("ArrowDown");
   if (forward || side || turn || tilt || walk.dirty) {
-    const step = (keys.has("ShiftLeft") || keys.has("ShiftRight") ? RUN_SPEED_MS : WALK_SPEED_MS) * dt;
-    walk.bearing += turn * TURN_DEG_S * dt;
-    walk.pitch = clamp(walk.pitch + tilt * PITCH_DEG_S * dt, WALK_PITCH.min, WALK_PITCH.max);
+    const running = keys.has("ShiftLeft") || keys.has("ShiftRight");
+    const step = (running ? walkSettings.runSpeed : walkSettings.walkSpeed) * dt;
+    walk.bearing += turn * walkSettings.turnSpeed * dt;
+    walk.pitch = clamp(walk.pitch + tilt * PITCH_DEG_S * dt, WALK_PITCH.min, WALK_MAX_PITCH);
     // Kierunek 0° to północ: przód to (cos, sin) w (północ, wschód), krok w prawo to kierunek + 90°
     const angle = radians(walk.bearing);
     const north = (forward * Math.cos(angle) - side * Math.sin(angle)) * step;
@@ -622,7 +687,8 @@ function setupWalk() {
   $("walk-start").addEventListener("click", () => startWalk(map.getCenter()));
   $("walk-stop").addEventListener("click", stopWalk);
   document.addEventListener("keydown", (event) => {
-    if (!walk) return;
+    // Przy otwartym oknie ustawień klawisze należą do okna (Esc zamyka okno, nie spacer)
+    if (!walk || $("settings").open) return;
     const typing = ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName);
     // Esc przy otwartej wyszukiwarce zamyka wyszukiwarkę, nie spacer
     if (event.key === "Escape" && $("search-dialog").hidden && !typing) return stopWalk();
@@ -636,12 +702,19 @@ function setupWalk() {
   // Obrót myszą: przeciągnięcie w prawo obraca w prawo, w górę – podnosi wzrok; kliknięcie bez ruchu otwiera panel
   map.getCanvas().addEventListener("pointerdown", (event) => {
     if (!walk || event.button !== 0) return;
+    // Suwak z fokusem przejmowałby klawisze ruchu – kliknięcie w mapę oddaje je spacerowi
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     walk.drag = { x: event.clientX, y: event.clientY };
   });
   window.addEventListener("pointermove", (event) => {
     if (!walk?.drag) return;
-    walk.bearing += (event.clientX - walk.drag.x) * MOUSE_DEG_PX;
-    walk.pitch = clamp(walk.pitch - (event.clientY - walk.drag.y) * MOUSE_DEG_PX, WALK_PITCH.min, WALK_PITCH.max);
+    const degreesPerPixel = walkSettings.mouseSensitivity / 100;
+    walk.bearing += (event.clientX - walk.drag.x) * degreesPerPixel;
+    walk.pitch = clamp(
+      walk.pitch - (event.clientY - walk.drag.y) * degreesPerPixel,
+      WALK_PITCH.min,
+      WALK_MAX_PITCH,
+    );
     walk.drag = { x: event.clientX, y: event.clientY };
     walk.dirty = true;
     map.getCanvasContainer().classList.add("looking");
@@ -650,6 +723,71 @@ function setupWalk() {
     if (!walk) return;
     walk.drag = null;
     map.getCanvasContainer().classList.remove("looking");
+  });
+}
+
+// --- ustawienia ---
+
+/** Zakładka okna ustawień (Ogólne, Ruch, Kolorystyka); wybór zapamiętany w przeglądarce. */
+function selectSettingsTab(name) {
+  const tabs = [...document.querySelectorAll("#settings [data-tab]")];
+  // Nieznana zapisana nazwa (np. po zmianie zakładek) – pierwsza zakładka
+  const current = tabs.some((tab) => tab.dataset.tab === name) ? name : tabs[0].dataset.tab;
+  for (const tab of tabs) tab.setAttribute("aria-selected", String(tab.dataset.tab === current));
+  for (const panel of document.querySelectorAll("#settings [data-panel]")) panel.hidden = panel.dataset.panel !== current;
+  localStorage.setItem(SETTINGS_TAB_KEY, current);
+}
+
+/** Wiersz ustawienia: etykieta, suwak i pole liczbowe (zsynchronizowane) oraz jednostka. */
+function settingRow(name, setting) {
+  const attrs = { min: setting.min, max: setting.max, step: setting.step, value: walkSettings[name] };
+  const range = el("input", { type: "range", id: `setting-${name}`, ...attrs });
+  const number = el("input", { type: "number", "aria-label": setting.label, ...attrs });
+  const update = (source, other) => {
+    setWalkSetting(name, Number(source.value));
+    other.value = walkSettings[name];
+  };
+  range.addEventListener("input", () => update(range, number));
+  // Pole liczbowe przycinane do zakresu po zatwierdzeniu, żeby nie przeszkadzać w pisaniu
+  number.addEventListener("change", () => {
+    update(number, range);
+    number.value = walkSettings[name];
+  });
+  return el(
+    "div",
+    { class: "setting" },
+    el("label", { for: `setting-${name}` }, setting.label),
+    range,
+    number,
+    el("span", { class: "unit" }, setting.unit),
+  );
+}
+
+function renderWalkSettings() {
+  $("settings-walk").replaceChildren(...Object.entries(WALK_SETTINGS).map(([name, setting]) => settingRow(name, setting)));
+}
+
+/** Okno ustawień (element dialog): przycisk z kołem zębatym w pasku, zakładki, Esc i kliknięcie w tło zamykają. */
+function setupSettings() {
+  const dialog = $("settings");
+  applyGeneralSettings();
+  renderWalkSettings();
+  selectSettingsTab(localStorage.getItem(SETTINGS_TAB_KEY));
+  $("settings-open").addEventListener("click", () => dialog.showModal());
+  $("settings-close").addEventListener("click", () => dialog.close());
+  // Kliknięcie w przyciemnione tło trafia w sam element dialog, a nie w jego zawartość
+  dialog.addEventListener("click", (event) => {
+    if (event.target === dialog) dialog.close();
+  });
+  for (const tab of dialog.querySelectorAll("[data-tab]")) {
+    tab.addEventListener("click", () => selectSettingsTab(tab.dataset.tab));
+  }
+  const research = $("setting-showResearchInfo");
+  research.checked = generalSettings.showResearchInfo;
+  research.addEventListener("change", () => setGeneralSetting("showResearchInfo", research.checked));
+  $("settings-reset").addEventListener("click", () => {
+    for (const [name, setting] of Object.entries(WALK_SETTINGS)) setWalkSetting(name, setting.value);
+    renderWalkSettings();
   });
 }
 
@@ -832,7 +970,7 @@ function parcelContent({ details, compliance, envelope }, { address, fit = false
       ["Data danych EGiB", date(parcel.data)],
     ]),
     el("h3", {}, "Plan ogólny"),
-    research ? el("div", { class: "warning" }, RESEARCH_DATA_WARNING) : null,
+    research ? el("div", { class: "warning research" }, RESEARCH_DATA_WARNING) : null,
     zones.length
       ? zones.map((zone) => zoneSection(zone, parcel.id_dzialki, address, zoneCompliance(zone)))
       : el("p", { class: "muted" }, "Działka nie leży w żadnej strefie planu."),
@@ -930,7 +1068,7 @@ function showZone(id, { fit = false, parcelId, address } = {}) {
     return [
       el("h2", { class: "zone", style: `--zone-color:${zoneColor(zone.symbol)}` }, `Strefa ${zone.oznaczenie}`),
       el("p", {}, zoneName(zone.symbol, zone.nazwa)),
-      zone.dane_badawcze ? el("div", { class: "warning" }, RESEARCH_DATA_WARNING) : null,
+      zone.dane_badawcze ? el("div", { class: "warning research" }, RESEARCH_DATA_WARNING) : null,
       rows([
         ["Symbol", zone.symbol],
         ["Nazwa w planie", zone.nazwa_alternatywna ?? undefined],
@@ -953,7 +1091,7 @@ function showRegulation(id, { fit = false, parcelId, address } = {}) {
     return [
       el("h2", {}, `Regulacja ${regulation.oznaczenie}`),
       el("p", {}, regulation.nazwa ?? words(regulation.rodzaj)),
-      regulation.dane_badawcze ? el("div", { class: "warning" }, RESEARCH_DATA_WARNING) : null,
+      regulation.dane_badawcze ? el("div", { class: "warning research" }, RESEARCH_DATA_WARNING) : null,
       rows([
         ["Rodzaj", words(regulation.rodzaj)],
         ["Symbol", regulation.symbol],
@@ -1375,8 +1513,10 @@ function setupSearch() {
 
 // --- stan danych i inicjalne zasilenie ---
 
-function showBanner(text, { action = false, disabled = false } = {}) {
+/** Baner pod paskiem; research – informacja o danych badawczych, którą ustawienie ogólne może ukryć. */
+function showBanner(text, { action = false, disabled = false, research = false } = {}) {
   $("banner").hidden = false;
+  $("banner").classList.toggle("research", research);
   $("banner-text").textContent = text;
   $("banner-action").hidden = !action;
   $("banner-action").disabled = disabled;
@@ -1434,7 +1574,7 @@ async function checkData() {
     if (status.empty) {
       showBanner("Baza danych jest pusta. Zasil ją danymi EGiB, adresami i planem ogólnym.", { action: true });
     } else if (status.plan_dane_badawcze) {
-      showBanner(RESEARCH_DATA_WARNING);
+      showBanner(RESEARCH_DATA_WARNING, { research: true });
     } else {
       hideBanner();
     }
@@ -1468,6 +1608,7 @@ function start() {
   $("banner-action").addEventListener("click", startImport);
   setupSearch();
   setupWalk();
+  setupSettings();
   checkData();
 }
 

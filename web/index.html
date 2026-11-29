@@ -15,7 +15,35 @@
     <button id="search-open" class="search-open" type="button" aria-controls="search-dialog" aria-expanded="false">
       Szukaj
     </button>
+    <!-- Ustawienia po prawej stronie paska; okno z zakładkami niżej -->
+    <button id="settings-open" class="search-open settings-open" type="button" aria-controls="settings"
+            title="Ustawienia">⚙ Ustawienia</button>
   </header>
+
+  <!-- Okno ustawień (dialog modalny): zakładki Ogólne, Ruch (spacer) i Kolorystyka; wiersze ruchu buduje app.js -->
+  <dialog id="settings" class="settings" aria-labelledby="settings-title">
+    <h2 id="settings-title">Ustawienia</h2>
+    <div class="tabs" role="tablist">
+      <button type="button" role="tab" data-tab="ogolne">Ogólne</button>
+      <button type="button" role="tab" data-tab="ruch">Ruch</button>
+      <button type="button" role="tab" data-tab="kolorystyka">Kolorystyka</button>
+    </div>
+    <section data-panel="ogolne" role="tabpanel">
+      <label class="switch">
+        <input type="checkbox" id="setting-showResearchInfo">
+        Pokazuj informację, że plan ogólny to dane badawcze (baner i ramki w panelach)
+      </label>
+    </section>
+    <section data-panel="ruch" role="tabpanel" hidden>
+      <p class="muted">Spacer: kamera na wysokości oczu (1,7 m), górny kąt wzroku 89°.</p>
+      <div id="settings-walk" class="settings-group"></div>
+      <p class="settings-actions"><button id="settings-reset" type="button">Przywróć domyślne</button></p>
+    </section>
+    <section data-panel="kolorystyka" role="tabpanel" hidden>
+      <p class="muted">W przygotowaniu: kolory i przezroczystość budynków oraz ciemny motyw.</p>
+    </section>
+    <p class="settings-actions settings-footer"><button id="settings-close" type="button">Zamknij</button></p>
+  </dialog>
 
   <!-- Okienko wyszukiwania: zakładka wybiera rodzaj obiektów (parametr kind w /api/search) -->
   <section id="search-dialog" class="search-dialog" role="search" aria-label="Wyszukiwanie" hidden>

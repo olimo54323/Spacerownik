@@ -134,6 +134,70 @@ def test_3d_view_toggle_and_height_legend_exist_with_fallback_height_as_in_datab
     assert re.search(r"const FALLBACK_HEIGHT_M = ([\d.]+);", script).group(1) == f"{DEFAULT_HEIGHT_M:g}"
 
 
+def _walk_settings(script: str) -> dict[str, dict[str, float]]:
+    """Ustawienia spaceru z WALK_SETTINGS w app.js: wartość domyślna, zakres i krok."""
+    block = re.search(r"const WALK_SETTINGS = \{(.*?)\n\};", script, flags=re.DOTALL).group(1)
+    pattern = (
+        r'(\w+): \{ label: "[^"]+", unit: "[^"]*", '
+        r"value: ([\d.]+), min: ([\d.]+), max: ([\d.]+), step: ([\d.]+) \}"
+    )
+    return {
+        name: dict(zip(("value", "min", "max", "step"), map(float, numbers), strict=True))
+        for name, *numbers in re.findall(pattern, block)
+    }
+
+
+def test_walk_settings_defaults_lie_in_their_ranges():
+    settings = _walk_settings((WEB / "app.js").read_text(encoding="utf-8"))
+
+    # Górny kąt wzroku nie jest ustawieniem (stała WALK_MAX_PITCH)
+    assert set(settings) == {"walkSpeed", "runSpeed", "mouseSensitivity", "turnSpeed"}
+    for name, setting in settings.items():
+        assert setting["min"] <= setting["value"] <= setting["max"], name
+        assert setting["step"] > 0, name
+    # Prędkości z oceny prototypu; czułość w skali jak w grach (setna część to stopnie na piksel)
+    assert (settings["walkSpeed"]["value"], settings["runSpeed"]["value"]) == (10, 30)
+    assert (settings["mouseSensitivity"]["min"], settings["mouseSensitivity"]["max"]) == (5, 100)
+
+
+def test_settings_dialog_with_tabs_and_storage_are_wired():
+    index = (WEB / "index.html").read_text(encoding="utf-8")
+    script = (WEB / "app.js").read_text(encoding="utf-8")
+
+    for element_id in ("settings-open", "settings", "settings-walk", "settings-reset", "settings-close"):
+        assert f'id="{element_id}"' in index, element_id
+        assert f'$("{element_id}")' in script, element_id
+    # Okno modalne otwierane przyciskiem w górnym pasku, obok wyszukiwania
+    assert '<dialog id="settings"' in index and "dialog.showModal()" in script
+    bar = re.search(r'<header class="bar">(.*?)</header>', index, flags=re.DOTALL).group(1)
+    assert 'id="search-open"' in bar and 'id="settings-open"' in bar
+    # Zakładki i ich panele w parach
+    tabs = re.findall(r'data-tab="(\w+)"', index)
+    assert tabs == ["ogolne", "ruch", "kolorystyka"]
+    assert re.findall(r'data-panel="(\w+)"', index) == tabs
+    for key in ("spacerownik.walkSettings", "spacerownik.generalSettings", "spacerownik.settingsTab"):
+        assert f'"{key}"' in script, key
+    assert "storedObject(WALK_SETTINGS_KEY)" in script and "localStorage.setItem(WALK_SETTINGS_KEY" in script
+    # Pętla spaceru czyta ustawienia, a nie stałe
+    for name in ("walkSpeed", "runSpeed", "mouseSensitivity", "turnSpeed"):
+        assert f"walkSettings.{name}" in script, name
+
+
+def test_research_info_switch_defaults_to_shown_and_hides_banner_and_panel_warnings():
+    index = (WEB / "index.html").read_text(encoding="utf-8")
+    script = (WEB / "app.js").read_text(encoding="utf-8")
+    style = (WEB / "style.css").read_text(encoding="utf-8")
+
+    assert 'id="setting-showResearchInfo"' in index and '$("setting-showResearchInfo")' in script
+    assert "const GENERAL_SETTINGS = { showResearchInfo: true };" in script
+    assert 'document.body.classList.toggle("hide-research", !generalSettings.showResearchInfo)' in script
+    # Każda ramka z ostrzeżeniem o danych badawczych i baner z nim mają klasę research
+    warnings = re.findall(r'el\("div", \{ class: "([^"]+)" \}, RESEARCH_DATA_WARNING\)', script)
+    assert warnings and all(css == "warning research" for css in warnings)
+    assert "showBanner(RESEARCH_DATA_WARNING, { research: true })" in script
+    assert "body.hide-research .banner.research" in style and "body.hide-research .warning.research" in style
+
+
 def test_walk_mode_elements_exist_with_eye_height():
     index = (WEB / "index.html").read_text(encoding="utf-8")
     script = (WEB / "app.js").read_text(encoding="utf-8")
@@ -153,10 +217,12 @@ def test_walk_mode_restores_map_and_keeps_camera_below_horizontal():
     assert "for (const name of WALK_HANDLERS) map[name].enable();" in script
     handlers = re.search(r"const WALK_HANDLERS = \[(.*?)\];", script, flags=re.DOTALL).group(1)
     assert {"dragPan", "dragRotate", "scrollZoom", "keyboard"} <= set(re.findall(r'"(\w+)"', handlers))
-    # Od 89,25° MapLibre stawia środek 10 km przed kamerą – pochylenie spaceru musi zostać poniżej
-    pitch = re.search(r"const WALK_PITCH = \{ min: (\d+), max: (\d+), start: (\d+) \};", script)
-    low, high, start = map(int, pitch.groups())
+    # Od 89,25° MapLibre stawia środek 10 km przed kamerą – górny kąt wzroku na stałe poniżej
+    low, start = map(int, re.search(r"const WALK_PITCH = \{ min: (\d+), start: (\d+) \};", script).groups())
+    high = int(re.search(r"^const WALK_MAX_PITCH = (\d+);", script, flags=re.MULTILINE).group(1))
     assert low <= start <= high < 89.25
+    # maxPitch mapy w spacerze to górny kąt wzroku z zapasem
+    assert "map.setMaxPitch(WALK_MAX_PITCH + WALK_PITCH_MARGIN);" in script
     # Każde ustawienie kamery poprzedza zerowanie wysokości środka mapy
     assert re.search(
         r"map\.setCenterElevation\(0\);\s+map\.jumpTo\(\s+map\.calculateCameraOptionsFromCameraLngLatAltRotation",
