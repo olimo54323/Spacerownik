@@ -46,8 +46,10 @@ Uruchamiane po udanym `lint-test`:
     - mapa (`tests/e2e/test_map.py`): strona `/`, pliki interfejsu i MapLibre z typami treści, przełącznik i warstwa
       widoku 3D, przełączniki bryły dopuszczalnej zabudowy i przekroczeń wysokości, wyszukiwanie szybkie
       i szczegółowe, słowniki, panel działki, zgodność i bryła działki (spójne ze strefami panelu, 404 dla
-      nieznanej działki), strefa i regulacja z profilami, wysokości budynków w panelu i stanie danych oraz kafelki
-      z atrybutami wysokości – na próbkach w bazie (po zasileniu i imporcie), bez zmian w konfiguracji joba.
+      nieznanej działki), strefa i regulacja z profilami, wysokości budynków w panelu i stanie danych, kafelki
+      z atrybutami wysokości i z wersją w adresie (`?v=`) oraz dane startu spaceru (obrys budynku, punkt adresowy) –
+      na próbkach w bazie (po zasileniu i imporcie), bez zmian w konfiguracji joba; tryb spaceru (elementy spaceru,
+      okno ustawień z zakładkami i przełącznikami, mini-mapa, stały górny kąt wzroku) w serwowanych plikach.
 6. Przy błędzie logi kontenerów, na końcu zawsze `docker compose down -v`.
 
 ## Dokumentacja (`docs.yml`)

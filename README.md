@@ -47,6 +47,12 @@ kolumny, klucze i ograniczenia SRID), a importery są przeniesieniem na Pythona 
 - Bryła dopuszczalnej zabudowy działki w widoku 3D (`/api/parcel/envelope`): części działki w strefach wyciągnięte
   do limitu wysokości strefy, z dopuszczalnym polem zabudowy i powierzchnią kondygnacji w panelu.
 - Warstwa przekroczeń wysokości: budynki w 2D i 3D w kolorze według wysokości wobec limitu strefy, z legendą.
+- Tryb spaceru: kamera na wysokości oczu (1,7 m) w MapLibre, chodzenie klawiszami `WASD` i rozglądanie myszą,
+  start ze środka mapy, z działki albo przed budynkiem (z panelu budynku i od strony punktu adresowego), powrót do
+  zapisanego miejsca, mini-mapa (przeniesienie kliknięciem, przeciąganie, przybliżanie, zmiana rozmiaru) i prosta
+  kolizja ze ścianami budynków.
+- Okno ustawień (zakładki Ogólne, Ruch, Kolorystyka) zapamiętywanych w przeglądarce: prędkości i czułość spaceru,
+  mini-mapa, kolizja, informacja o danych badawczych.
 - Wyszukiwarka z zakładkami Adres, Działka, Budynek i POG: wyszukiwanie szybkie (bez względu na wielkość liter
   i polskie znaki, `pg_trgm` + `unaccent`) oraz szczegółowe z polami zakładki, listami wartości z bazy
   i zakresami od–do parametrów stref.
@@ -55,7 +61,8 @@ kolumny, klucze i ograniczenia SRID), a importery są przeniesieniem na Pythona 
 - Testy jednostkowe, testy na bazie PostGIS i testy e2e aplikacji, importu i mapy w Docker Compose uruchamiane
   w GitHub Actions.
 
-**W przygotowaniu:** tryb spaceru i analizy (zacienienie, trasa piesza); później budynki LoD2 z dachami (three.js).
+**W przygotowaniu:** słownik rodzajów budynków KŚT, kolory budynków i ciemny motyw w ustawieniach, analizy
+(zacienienie, trasa piesza); później budynki LoD2 z dachami (three.js).
 
 ## Szybki start
 
@@ -95,7 +102,7 @@ pustą bazę (postęp: <http://localhost:8000/api/import/status>). Plan ogólny 
 |---|---|
 | [Instrukcja dla programisty](docs/developer.md) | Wymagania, konfiguracja, Docker, środowisko Pythona, testy, lint, dokumentacja |
 | [Import danych](docs/import.md) | Pobieranie WFS do cache, import do bazy, planu ogólnego i modeli 3D LoD1, wysokości budynków, raport, kontrola wyników |
-| [Instrukcja użytkownika](docs/user-guide.md) | Mapa, warstwy, widok 3D, bryła dopuszczalnej zabudowy, przekroczenia wysokości, panel działki ze zgodnością, wyszukiwarka, zasilenie bazy |
+| [Instrukcja użytkownika](docs/user-guide.md) | Mapa, warstwy, widok 3D, bryła dopuszczalnej zabudowy, przekroczenia wysokości, tryb spaceru, panel działki ze zgodnością, wyszukiwarka, zasilenie bazy, ustawienia |
 | [Opis API](docs/api.md) | Endpointy HTTP (stan, import, mapa, zgodność i bryła działki, wyszukiwanie, kafelki), kody odpowiedzi, OpenAPI |
 | [Architektura bazy danych](docs/database.md) | Tabele zgodne z GeoBench, klucze, indeksy, układ współrzędnych |
 | [Źródła danych](docs/data-sources.md) | WFS EGiB i EMUiA, plan ogólny, CityGML GUGiK, kolejność osi, dane testowe, `sources.toml` |
@@ -126,6 +133,10 @@ Widok 3D budynków z kolorem według źródła wysokości:
 Zgodność działki ze strefą w panelu i bryła dopuszczalnej zabudowy w widoku 3D:
 
 ![Zgodność ze strefą i bryła dopuszczalnej zabudowy](docs/img/zgodnosc-bryla.png)
+
+Tryb spaceru na wysokości oczu z mini-mapą:
+
+![Tryb spaceru](docs/img/spacer.png)
 
 ## Licencja
 

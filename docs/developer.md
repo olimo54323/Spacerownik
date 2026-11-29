@@ -177,6 +177,9 @@ pytest -m e2e -v
   (`tests/data/citygml_lod1.gml`) w panelu, stanie danych i kafelku budynków. Zgodność (`/api/parcel/compliance`)
   i bryłę (`/api/parcel/envelope`) sprawdzają przez spójność z częściami w strefach z `/api/parcel`, a nie przez
   konkretne wartości: strefy próbki planu (`plan_ogolny.gml`, EPSG:2177) mogą nie obejmować działek próbek.
+  Tryb spaceru sprawdzają na każdej bazie przez serwowane pliki (elementy spaceru, okno ustawień z zakładkami
+  i przełącznikami, mini-mapa, stały górny kąt wzroku), a na bazie z próbek – kafelek z wersją w adresie (`?v=`
+  daje ten sam kafelek) i dane startu spaceru (obrys budynku, punkt adresowy z budynkiem).
 - Zgodność, bryłę i przekroczenia wysokości liczbowo sprawdzają testy bazodanowe (`tests/test_queries_db.py`)
   na strefie wstawianej w fixture: udział zabudowy, intensywność z kondygnacjami szacowanymi, brak danych przy
   budynku bez wysokości, pola dopuszczalne bryły, przekroczenie w kafelku budynków (także wartość równa limitowi).
@@ -184,7 +187,11 @@ pytest -m e2e -v
 - Testy interfejsu bez przeglądarki (`tests/test_web.py`) sprawdzają, że `index.html` wskazuje istniejące pliki,
   `app.js` używa tylko endpointów obecnych w OpenAPI, czyta tylko atrybuty obecne w kafelku budynków i właściwości
   bryły z `EnvelopePropertiesResponse`, zna każdy status i parametr zgodności, a wysokość zastępcza brył jest równa
-  `DEFAULT_HEIGHT_M`. Samego renderowania WebGL (widok 3D, bryła działki) nie testujemy automatycznie.
+  `DEFAULT_HEIGHT_M`. W trybie spaceru sprawdzają ustawienia ruchu (wartości domyślne w zakresach), okno ustawień
+  z zakładkami i zapisem w przeglądarce, górny kąt wzroku poniżej 89,25°, przywracanie ustawień mapy po spacerze,
+  starty spaceru, mini-mapę (gesty, przyciski, rozmiar, źródła kafelków z wersją) i stałe kolizji ze ścianami.
+  Samego renderowania WebGL (widok 3D, bryła działki, spacer) ani sterowania nie testujemy automatycznie – nie ma
+  testów JavaScriptu w przeglądarce, więc testy czytają `app.js` jako tekst.
 - `tests/conftest.py` ustawia `SPACEROWNIK_INITIAL_IMPORT=false`: testy uruchamiające `lifespan` nie zasilą bazy,
   nawet gdy `.env` włącza zasilenie przy starcie.
 - Testy wiersza poleceń (`tests/test_cli.py`) nie łączą się z bazą ani siecią: usługa WFS jest atrapą
@@ -231,3 +238,27 @@ Referencja API jest generowana z docstringów modułów w `src/`.
   w `web/app.js`: kafelki są w pamięci przeglądarki przez godzinę, a wersja w adresie (`?v=`) wymusza pobranie
   nowych. Bez tego stare kafelki mieszają się z nowymi (np. jeden budynek w dwóch kolorach na granicy kafelków).
   Test w `tests/test_web.py` pilnuje, że wersja jest w adresach kafelków; samego podbicia test nie wymusi.
+- **Kamera spaceru** (`placeWalkCamera` w `web/app.js`) jest ustawiana z punktu, wysokości i kątów przez
+  `calculateCameraOptionsFromCameraLngLatAltRotation` MapLibre. MapLibre liczy ją od bieżącej wysokości środka mapy,
+  więc przed każdym ustawieniem trzeba wyzerować tę wysokość (`setCenterElevation(0)`). Od pochylenia 89,25°
+  MapLibre stawia środek mapy 10 km przed kamerą i widok się rozpada, dlatego górny kąt wzroku to stała
+  `WALK_MAX_PITCH = 89`, a nie ustawienie użytkownika.
+
+## 9. Zapis w przeglądarce
+
+Interfejs zapisuje stan w `localStorage` przeglądarki (bez konta i bez serwera). Uszkodzony albo nieznany zapis
+jest pomijany, a wartości liczbowe są przycinane do zakresów. Wyczyszczenie danych strony w przeglądarce przywraca
+wszystko do wartości domyślnych.
+
+| Klucz | Zawartość |
+|---|---|
+| `spacerownik.view3d`, `spacerownik.envelope`, `spacerownik.heightExcess` | przełączniki widoku 3D, bryły dopuszczalnej zabudowy i przekroczeń wysokości |
+| `spacerownik.searchTab` | ostatnia zakładka wyszukiwarki |
+| `spacerownik.settingsTab` | ostatnia zakładka okna ustawień |
+| `spacerownik.walkSettings` | ustawienia ruchu spaceru: `walkSpeed`, `runSpeed`, `mouseSensitivity`, `turnSpeed` |
+| `spacerownik.generalSettings` | przełączniki: `showResearchInfo`, `showMinimap`, `walkCollision` |
+| `spacerownik.walkPlace` | miejsce ostatniego spaceru: `lng`, `lat`, `bearing`, `pitch` |
+| `spacerownik.minimap` | przybliżenie i skala mini-mapy: `zoom`, `width`, `height` (1–2 rozmiarów podstawowych) |
+
+Nowe ustawienie z przełącznikiem trafia do `GENERAL_SETTINGS`, a liczbowe z zakresem do `WALK_SETTINGS` w `web/app.js`
+(wiersze zakładki **Ruch** budują się same z `WALK_SETTINGS`).

@@ -10,7 +10,8 @@ działki z częściami w strefach i parametrami zabudowy oraz wyszukiwarka adres
 Przełącznik widoku 3D zamienia obrysy budynków na bryły o wysokości z modeli 3D LoD1 GUGiK (albo szacowanej, gdy
 budynek nie ma bryły), w kolorze według źródła wysokości. Panel działki ocenia zgodność zabudowy z parametrami
 strefy planu (wysokość, udział powierzchni zabudowy, intensywność), a w widoku 3D pokazuje bryłę dopuszczalnej
-zabudowy; warstwa przekroczeń wysokości wyróżnia budynki wyższe niż limit strefy.
+zabudowy; warstwa przekroczeń wysokości wyróżnia budynki wyższe niż limit strefy. Tryb spaceru pozwala przejść się
+między budynkami na wysokości oczu, z mini-mapą i zatrzymywaniem na ścianach budynków.
 
 ![Mapa ze strefami planu ogólnego](img/mapa.png)
 
@@ -26,8 +27,8 @@ Kod źródłowy: [github.com/olimo54323/Spacerownik](https://github.com/olimo543
 - [Import danych](import.md) – pobieranie WFS do cache, import do bazy, planu ogólnego i modeli 3D LoD1, wysokości
   budynków, raport, kontrola wyników, inicjalne zasilenie pustej bazy z aplikacji.
 - [Instrukcja użytkownika](user-guide.md) – mapa 2D i widok 3D budynków, bryła dopuszczalnej zabudowy, przekroczenia
-  wysokości, warstwy, panel działki ze zgodnością ze strefą, panel budynku i strefy, wyszukiwarka szybka
-  i szczegółowa, zasilenie pustej bazy.
+  wysokości, warstwy, tryb spaceru z mini-mapą, panel działki ze zgodnością ze strefą, panel budynku i strefy,
+  wyszukiwarka szybka i szczegółowa, zasilenie pustej bazy, ustawienia.
 - [Opis API](api.md) – endpointy HTTP (stan, import, wyszukiwanie, działka, zgodność i bryła działki, budynek, plan,
   słowniki, kafelki), kody odpowiedzi, plik OpenAPI.
 - [Referencja API](reference.md) – moduły, klasy i funkcje pakietu `spacerownik` generowane z docstringów.

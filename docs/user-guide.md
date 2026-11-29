@@ -3,7 +3,8 @@
 Spacerownik pokazuje w przeglądarce mapę Częstochowy z działkami i budynkami z ewidencji (EGiB), adresami
 (EMUiA) i strefami planu ogólnego. Po kliknięciu działki panel pokazuje jej dane, budynki i części działki
 w strefach planu z parametrami zabudowy i oceną zgodności zabudowy ze strefą. W widoku 3D budynki są bryłami
-o wysokości z modeli 3D GUGiK, a wybrana działka – bryłą dopuszczalnej zabudowy.
+o wysokości z modeli 3D GUGiK, a wybrana działka – bryłą dopuszczalnej zabudowy. W trybie spaceru można przejść
+się ulicami na wysokości oczu przechodnia.
 
 !!! warning "Plan ogólny to dane badawcze"
     Plan ogólny Częstochowy w bazie jest nieobowiązujący. Parametry stref i profile służą do analiz i nie są
@@ -27,11 +28,11 @@ Ekran składa się z:
 
 | Część | Zawartość |
 |---|---|
-| pasek górny | nazwa aplikacji i przycisk **Szukaj** |
+| pasek górny | nazwa aplikacji, przycisk **Szukaj** i po prawej **⚙ Ustawienia** (rozdział 9) |
 | baner (pod paskiem) | stan danych: pusta baza z przyciskiem **Zasil bazę**, postęp zasilenia albo ostrzeżenie o danych badawczych |
 | mapa | podkład OpenStreetMap, warstwy Spacerownika, przyciski powiększenia i kompas (lewy górny róg) oraz skala (prawy dolny róg) |
 | panel po prawej | dane wskazanego obiektu; na początku podpowiedź „Kliknij działkę lub budynek na mapie albo wyszukaj adres.” |
-| okienko **Warstwy** | przełączniki warstw, przełączniki **Widok 3D budynków**, **Bryła dopuszczalnej zabudowy** i **Przekroczenia wysokości** oraz legendy |
+| okienko **Warstwy** | przełączniki warstw, przełączniki **Widok 3D budynków**, **Bryła dopuszczalnej zabudowy** i **Przekroczenia wysokości**, legendy oraz przyciski **Spacer** i **Wróć do spaceru** |
 
 Na telefonie panel i okienko warstw układają się pod mapą.
 
@@ -112,6 +113,63 @@ Zaznaczenie **Przekroczenia wysokości** koloruje budynki w 2D i w 3D według wy
   jest orientacyjny.
 - Wybrany budynek zostaje czerwony. Przeglądarka zapamiętuje wybór przełącznika.
 
+### 2.4. Tryb spaceru
+
+![Tryb spaceru z paskiem sterowania i mini-mapą](img/spacer.png)
+
+Spacer ustawia kamerę na wysokości oczu (1,7 m nad ziemią) i pozwala chodzić między bryłami budynków klawiaturą.
+Spacer zawsze odbywa się w widoku 3D: włącza go sam, a przełącznik **Widok 3D budynków** jest na czas spaceru
+zablokowany.
+
+**Rozpoczęcie spaceru:**
+
+| Przycisk | Gdzie | Miejsce startu |
+|---|---|---|
+| **Spacer** | okienko **Warstwy** | środek mapy, w kierunku, w którym obrócona jest mapa |
+| **Spacer przed budynkiem** | panel budynku | 5 m przed obrysem budynku, od strony, z której patrzy mapa, z widokiem na budynek |
+| **Spacer przed budynkiem** | panel działki wybranej po adresie | 5 m przed budynkiem pod adresem, od strony punktu adresowego (zwykle od ulicy), z widokiem na budynek |
+| **Spacer stąd** | panel działki | środek działki |
+| **Wróć do spaceru** | okienko **Warstwy** | miejsce, kierunek i pochylenie wzroku z ostatniego spaceru (aktywny, gdy przeglądarka ma zapisany spacer) |
+
+**Sterowanie:**
+
+| Klawisz / mysz | Działanie |
+|---|---|
+| `W` / `S` | krok do przodu / do tyłu |
+| `A` / `D` | krok w lewo / w prawo |
+| `←` / `→` | obrót w lewo / w prawo |
+| `↑` / `↓` | wzrok w górę / w dół (od 60° do 89° pochylenia kamery; 90° to patrzenie w poziom) |
+| `Shift` | szybszy ruch (bieg) |
+| przeciągnięcie lewym przyciskiem | rozglądanie się (obrót i wzrok) |
+| kliknięcie działki lub budynku | panel obiektu, jak poza spacerem |
+| `Esc` albo **Zakończ spacer** | koniec spaceru: mapa wraca do widoku 3D nad miejscem, w którym stał spacerowicz |
+
+Prędkość chodu i biegu, czułość myszy i prędkość obrotu strzałkami ustawia się w zakładce **Ruch** okna ustawień
+(rozdział 9). Pasek u góry mapy przypomina klawisze i podaje kierunek patrzenia (stopnie i strona świata).
+Przeglądarka co 2 sekundy zapisuje miejsce spaceru, więc po zamknięciu strony można do niego wrócić.
+
+**Mini-mapa** w prawym dolnym rogu mapy pokazuje okolicę z góry, z północą u góry, i czerwoną strzałkę
+spacerowicza zwróconą w kierunku patrzenia:
+
+- **kliknięcie** w mini-mapę przenosi spacerowicza w to miejsce (z tym samym kierunkiem patrzenia);
+- **przeciągnięcie** przesuwa mini-mapę – przestaje ona wtedy podążać za spacerowiczem, a przycisk centrowania
+  (celownik) robi się czerwony; jego kliknięcie wraca na spacerowicza i włącza podążanie;
+- przyciski **+** / **−** i kółko myszy przybliżają i oddalają mini-mapę;
+- **uchwyt w lewym górnym rogu** zmienia rozmiar: szerokość i wysokość osobno, od rozmiaru podstawowego do
+  dwukrotności, nie więcej niż pozwala okno przeglądarki;
+- przeglądarka zapamiętuje rozmiar i przybliżenie; mini-mapę można wyłączyć w ustawieniach.
+
+**Ściany budynków zatrzymują** spacerowicza 0,4 m przed ścianą. Przy skośnym podejściu spacerowicz ślizga się
+wzdłuż ściany. Spacer rozpoczęty w środku budynku (np. **Spacer stąd** na działce zajętej przez budynek) albo
+przeniesiony tam z mini-mapy pozwala swobodnie wyjść. Kolizję można wyłączyć w ustawieniach – wtedy przechodzi się
+przez ściany.
+
+!!! note "Ograniczenia spaceru"
+    - Teren jest płaski: bryły budynków stoją na poziomie mapy, bez rzeźby terenu.
+    - Budynki mają płaskie dachy (modele LoD1); kolizja dotyczy tylko obrysów budynków z EGiB, nie płotów ani drzew.
+    - Podkład OpenStreetMap jest z bliska rozmyty – to obraz mapy rozciągnięty na ziemi, nie zdjęcie.
+    - Bardzo dalekie budynki znikają przy horyzoncie (mapa nie pobiera budynków poniżej poziomu 14).
+
 ## 3. Wskazywanie obiektów na mapie
 
 Kliknięcie mapy:
@@ -148,6 +206,8 @@ Panel działki zawiera:
    „(szacowana)” przy wysokości domyślnej).
 
 Oznaczenie strefy, oznaczenie regulacji i identyfikator budynku są odnośnikami – otwierają panel tego obiektu.
+Przyciski **Spacer stąd** i (przy działce znalezionej po adresie) **Spacer przed budynkiem** rozpoczynają spacer
+(rozdział 2.4).
 
 ### 4.1. Zgodność ze strefą
 
@@ -199,6 +259,8 @@ oraz adresy, których punkty leżą w obrysie budynku. Przycisk na dole panelu:
 
 - **Wróć do działki** – gdy budynek otwarto z listy budynków działki (wraca do tej działki);
 - **Działka pod budynkiem** – gdy budynek kliknięto na mapie albo wybrano w wyszukiwarce.
+
+Przycisk **Spacer przed budynkiem** rozpoczyna spacer przed tym budynkiem (rozdział 2.4).
 
 **Strefa:** oznaczenie, nazwa strefy, symbol, nazwa w planie, pole całej strefy, parametry zabudowy, profile,
 akt planowania, status, data obowiązywania i identyfikator lokalny. Mapa dopasowuje widok do obrysu strefy.
@@ -274,6 +336,27 @@ Jeśli zasilenie się nie powiedzie, baner podaje przyczynę i przycisk pozwala 
 | <http://localhost:8000/api/health> | stan serwera i bazy danych w JSON |
 
 Endpointy używane przez mapę opisuje [Opis API](api.md).
+
+## 9. Ustawienia
+
+Przycisk **⚙ Ustawienia** po prawej stronie górnego paska otwiera okno ustawień. Zamyka je **Zamknij**, `Esc`
+albo kliknięcie obok okna. Ustawienia działają od razu i przeglądarka je zapamiętuje (bez konta – w tej
+przeglądarce na tym komputerze); okno pamięta też ostatnio otwartą zakładkę.
+
+| Zakładka | Ustawienie | Domyślnie | Zakres |
+|---|---|---|---|
+| **Ogólne** | Pokazuj informację, że plan ogólny to dane badawcze (baner i ramki w panelach) | włączone | – |
+| **Ruch** | Prędkość chodu | 10 m/s | 1–50 m/s |
+| **Ruch** | Prędkość z Shift | 30 m/s | 2–100 m/s |
+| **Ruch** | Czułość myszy (skala jak w grach) | 20 | 5–100 |
+| **Ruch** | Obrót strzałkami | 60°/s | 15–180°/s |
+| **Ruch** | Pokazuj mini-mapę w spacerze | włączone | – |
+| **Ruch** | Zatrzymuj na ścianach budynków | włączone | – |
+| **Kolorystyka** | w przygotowaniu (kolory i przezroczystość budynków, ciemny motyw) | – | – |
+
+Wartości ruchu ustawia się suwakiem albo wpisuje w pole obok; wartość spoza zakresu jest przycinana do najbliższej
+granicy. **Przywróć domyślne** w zakładce **Ruch** przywraca wartości domyślne tej zakładki. Górny kąt wzroku
+w spacerze (89°) jest stały: przy większym MapLibre nie potrafi poprawnie narysować widoku.
 
 ## Dane w aplikacji
 
