@@ -13,6 +13,7 @@ import urllib.request
 
 import pytest
 
+from spacerownik.queries.compliance import ComplianceStatus, Parameter
 from spacerownik.queries.tiles import tile_for
 
 pytestmark = pytest.mark.e2e
@@ -104,6 +105,15 @@ def test_interface_has_3d_view_toggle_and_building_extrusion_layer():
 
     assert 'id="view-3d"' in page and 'id="height-legend"' in page
     assert '"budynki-3d"' in script and '"fill-extrusion"' in script
+
+
+def test_interface_has_envelope_and_height_excess_toggles_with_compliance_endpoints():
+    page = _get("/")[1].decode("utf-8")
+    script = _get("/app.js")[1].decode("utf-8")
+
+    assert 'id="envelope-3d"' in page and 'id="height-excess"' in page
+    assert '"bryla-3d"' in script and '"bryla-line"' in script
+    assert '"/api/parcel/compliance"' in script and '"/api/parcel/envelope"' in script
 
 
 # --- wyszukiwarka ---
@@ -198,6 +208,49 @@ def test_building_heights_from_lod1_sample_in_panel_and_data_status(samples):
     assert (on_parcel["wysokosc_m"], on_parcel["zrodlo_wysokosci"]) == (6.5, "lod1")
     assert status["budynki_lod1"] == 4
     assert (status["wysokosci_lod1"], status["wysokosci_domyslne"]) == (2, 1)
+
+
+# --- zgodność z planem i bryła dopuszczalnej zabudowy ---
+# Strefy próbki planu mogą nie obejmować działek próbek, więc testy sprawdzają spójność z /api/parcel,
+# a nie konkretne wartości (te sprawdzają testy z bazą w tests/test_queries_db.py)
+
+
+def _parcel_zones() -> dict[tuple[str, str | None], dict]:
+    """Strefy działki z próbek z panelu działki według (oznaczenie, lokalny_id)."""
+    return {(zone["oznaczenie"], zone["lokalny_id"]): zone for zone in _json("/api/parcel", id=PARCEL_ID)["zones"]}
+
+
+def test_parcel_compliance_covers_zones_of_parcel_details(samples):
+    zones = _parcel_zones()
+
+    compliance = _json("/api/parcel/compliance", id=PARCEL_ID)
+
+    assert compliance["id_dzialki"] == PARCEL_ID
+    assert compliance["wysokosc_kondygnacji_m"] == 3.0
+    assert {(part["oznaczenie"], part["lokalny_id"]) for part in compliance["strefy"]} == set(zones)
+    for part in compliance["strefy"]:
+        assert {indicator["parametr"] for indicator in part["wskazniki"]} == {p.value for p in Parameter}
+        assert {indicator["status"] for indicator in part["wskazniki"]} <= {s.value for s in ComplianceStatus}
+
+
+def test_parcel_envelope_has_zone_height_limits_of_parcel_details(samples):
+    zones = _parcel_zones()
+
+    envelope = _json("/api/parcel/envelope", id=PARCEL_ID)
+
+    assert (envelope["type"], envelope["id_dzialki"]) == ("FeatureCollection", PARCEL_ID)
+    parts = {(f["properties"]["oznaczenie"], f["properties"]["lokalny_id"]): f for f in envelope["features"]}
+    assert set(parts) == set(zones)
+    for key, feature in parts.items():
+        assert feature["type"] == "Feature"
+        assert feature["properties"]["wysokosc_m"] == zones[key]["maks_wysokosc_zabudowy"]
+
+
+@pytest.mark.parametrize("path", ["/api/parcel/compliance", "/api/parcel/envelope"])
+def test_compliance_and_envelope_of_missing_parcel_are_not_found(samples, path):
+    status, _, _ = _get(path, id="246401_1.9999.BRAK")
+
+    assert status == 404
 
 
 @pytest.mark.parametrize(("path", "detail"), [("/api/zone", "Brak strefy"), ("/api/regulation", "Brak regulacji")])
