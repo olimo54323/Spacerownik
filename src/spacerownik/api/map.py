@@ -15,7 +15,8 @@ from psycopg_pool import ConnectionPool
 from pydantic import BaseModel, ConfigDict, Field
 
 from spacerownik.api.deps import DB_TIMEOUT_S, get_pool
-from spacerownik.queries import buildings, dictionaries, filters, parcels, plan, search, status, tiles
+from spacerownik.queries import buildings, compliance, dictionaries, filters, parcels, plan, search, status, tiles
+from spacerownik.queries.compliance import ComplianceStatus, Parameter
 
 router = APIRouter(prefix="/api", tags=["map"])
 
@@ -97,6 +98,34 @@ class ParcelDetailsResponse(_FromQuery):
     buildings: list[ParcelBuildingResponse]
     zones: list[ZonePartResponse]
     regulations: list[ParcelRegulationResponse]
+
+
+class IndicatorResponse(_FromQuery):
+    """Wskaźnik części działki: limit strefy, wartość z zabudowy i wynik porównania."""
+
+    parametr: Parameter
+    limit: float | None
+    wartosc: float | None
+    status: ComplianceStatus
+    # Wysokość domyślna budynku albo kondygnacje szacowane z wysokości
+    szacowana: bool
+
+
+class ZoneComplianceResponse(_FromQuery):
+    oznaczenie: str
+    symbol: str
+    lokalny_id: str | None
+    pole_m2: float
+    budynki: int
+    dane_badawcze: bool
+    wskazniki: list[IndicatorResponse]
+
+
+class ParcelComplianceResponse(_FromQuery):
+    id_dzialki: str
+    strefy: list[ZoneComplianceResponse]
+    # Wysokość kondygnacji przy szacowaniu kondygnacji z wysokości budynku (intensywność zabudowy)
+    wysokosc_kondygnacji_m: float = compliance.FLOOR_HEIGHT_M
 
 
 class BuildingResponse(_FromQuery):
@@ -210,6 +239,22 @@ def parcel(
     """Działka z budynkami, częściami według stref planu ogólnego (pole, udział, parametry zabudowy)
     i regulacjami. Pole `dane_badawcze` oznacza plan nieobowiązujący, który nie jest stanem prawnym."""
     return _found(_query(pool, parcels.parcel_details, id), f"działki {id}")
+
+
+@router.get(
+    "/parcel/compliance",
+    response_model=ParcelComplianceResponse,
+    summary="Zgodność zabudowy działki ze strefami planu",
+    responses=NOT_FOUND,
+)
+def parcel_compliance(
+    pool: Pool, id: Annotated[str, Query(max_length=250, description="Identyfikator działki, np. 246401_1.0095.58/4")]
+) -> compliance.ParcelCompliance:
+    """Wskaźniki zabudowy każdej części działki w strefie planu ogólnego (wysokość, udział powierzchni zabudowy,
+    intensywność nadziemna, wymagana powierzchnia biologicznie czynna) z wynikiem porównania z parametrami strefy.
+    Działka poza planem ma pustą listę `strefy`. Plan z `dane_badawcze` jest nieobowiązujący: wynik to analiza,
+    a nie ocena stanu prawnego."""
+    return _found(_query(pool, compliance.parcel_compliance, id), f"działki {id}")
 
 
 @router.get("/buildings/at", response_model=BuildingResponse, summary="Budynek w punkcie", responses=NOT_FOUND)

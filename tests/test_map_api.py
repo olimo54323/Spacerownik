@@ -12,6 +12,13 @@ from psycopg_pool import PoolTimeout
 from spacerownik.api import map as map_api
 from spacerownik.api.app import app, get_pool
 from spacerownik.queries.buildings import Building
+from spacerownik.queries.compliance import (
+    ComplianceStatus,
+    Indicator,
+    Parameter,
+    ParcelCompliance,
+    ZoneCompliance,
+)
 from spacerownik.queries.dictionaries import Dictionary, DictionaryEntry
 from spacerownik.queries.filters import AddressFilter, BuildingFilter, ParcelFilter, PlanFilter, PlanObject
 from spacerownik.queries.parcels import Parcel, ParcelBuilding, ParcelDetails, ParcelRegulation, ZonePart
@@ -80,6 +87,7 @@ def calls(monkeypatch):
     monkeypatch.setattr(map_api.buildings, "building_at", fake("building_at"))
     monkeypatch.setattr(map_api.buildings, "building", fake("building"))
     monkeypatch.setattr(map_api.status, "data_status", fake("data_status"))
+    monkeypatch.setattr(map_api.compliance, "parcel_compliance", fake("parcel_compliance"))
     return recorded
 
 
@@ -208,6 +216,7 @@ def test_openapi_describes_map_endpoints(client):
 
     for path in ("/api/search", "/api/parcels/at", "/api/parcel", "/api/buildings/at", "/api/building", "/api/zone"):
         assert "get" in paths[path]
+    assert "get" in paths["/api/parcel/compliance"]
     assert "/api/data/status" in paths
 
 
@@ -385,3 +394,73 @@ def test_data_status_reports_lod1_and_heights(client, calls):
     body = client().get("/api/data/status").json()
 
     assert (body["budynki_lod1"], body["wysokosci_lod1"], body["wysokosci_domyslne"]) == (4, 2, 1)
+
+
+def _compliance_parts() -> list[ZoneCompliance]:
+    height = Indicator(Parameter.WYSOKOSC, 10.0, 5.2, ComplianceStatus.ZGODNY)
+    coverage = Indicator(Parameter.UDZIAL_ZABUDOWY, 30.0, 31.5, ComplianceStatus.PRZEKROCZONY)
+    intensity = Indicator(Parameter.INTENSYWNOSC, None, 0.59, ComplianceStatus.BRAK_LIMITU, szacowana=True)
+    pbc = Indicator(Parameter.POWIERZCHNIA_BIOLOGICZNIE_CZYNNA, 30.0, None, ComplianceStatus.NIE_OCENIANY)
+    return [
+        ZoneCompliance("345SJ", "SJ", "1POG-345SJ", 553.5, 1, True, [height, coverage, intensity, pbc]),
+        ZoneCompliance("12SN", "SN", "1POG-12SN", 20.0, 0, True, []),
+    ]
+
+
+def test_parcel_compliance_serializes_indicators_of_each_zone_part(client, calls):
+    calls.result = ParcelCompliance("246401_1.0095.58/4", _compliance_parts())
+
+    response = client().get("/api/parcel/compliance", params={"id": "246401_1.0095.58/4"})
+
+    body = response.json()
+    assert response.status_code == 200
+    # Ukośnik w identyfikatorze działki przechodzi w parametrze zapytania
+    assert calls == [("parcel_compliance", "246401_1.0095.58/4")]
+    assert (body["id_dzialki"], body["wysokosc_kondygnacji_m"]) == ("246401_1.0095.58/4", 3.0)
+    first, second = body["strefy"]
+    assert (first["oznaczenie"], first["lokalny_id"], first["budynki"], first["dane_badawcze"]) == (
+        "345SJ",
+        "1POG-345SJ",
+        1,
+        True,
+    )
+    assert first["wskazniki"] == [
+        {"parametr": "maks_wysokosc_zabudowy", "limit": 10.0, "wartosc": 5.2, "status": "zgodny", "szacowana": False},
+        {
+            "parametr": "maks_udzial_powierzchni_zabudowy",
+            "limit": 30.0,
+            "wartosc": 31.5,
+            "status": "przekroczony",
+            "szacowana": False,
+        },
+        {
+            "parametr": "maks_nadziemna_intensywnosc_zabudowy",
+            "limit": None,
+            "wartosc": 0.59,
+            "status": "brak_limitu",
+            "szacowana": True,
+        },
+        {
+            "parametr": "min_udzial_powierzchni_biologicznie_czynnej",
+            "limit": 30.0,
+            "wartosc": None,
+            "status": "nie_oceniany",
+            "szacowana": False,
+        },
+    ]
+    assert (second["symbol"], second["wskazniki"]) == ("SN", [])
+
+
+def test_parcel_compliance_of_unknown_parcel_is_404(client, calls):
+    response = client().get("/api/parcel/compliance", params={"id": "246401_1.9999.999"})
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Brak działki 246401_1.9999.999."}
+
+
+def test_parcel_outside_plan_has_empty_zone_list(client, calls):
+    calls.result = ParcelCompliance("246401_1.9999.3", [])
+
+    body = client().get("/api/parcel/compliance", params={"id": "246401_1.9999.3"}).json()
+
+    assert body == {"id_dzialki": "246401_1.9999.3", "strefy": [], "wysokosc_kondygnacji_m": 3.0}
