@@ -45,6 +45,12 @@ const ENVELOPE_COLOR = "#2f7dd1";
 const ENVELOPE_KEY = "spacerownik.envelope";
 const EMPTY_COLLECTION = { type: "FeatureCollection", features: [] };
 
+// Przekroczenia wysokości: budynki w 2D i 3D w kolorze stanu z atrybutu kafelka przekroczona_wysokosc
+// (wysokość budynku wobec limitu strefy w jego punkcie wewnętrznym); fiolet, żeby nie mylić z kolorem wyboru
+const BUILDING_COLOR = "#9c7b62";
+const EXCESS_COLORS = { przekroczona: "#8e44ad", zgodna: "#5b9b6b", brak: "#bdbdbd" };
+const EXCESS_KEY = "spacerownik.heightExcess";
+
 // Wskaźniki zgodności z /api/parcel/compliance: nazwa parametru i zapis wartości (limitu i stanu)
 const COMPLIANCE_PARAMETERS = {
   maks_wysokosc_zabudowy: ["Wysokość zabudowy", (value) => `${number(value, 1)} m`],
@@ -191,21 +197,40 @@ function zoneColorExpression() {
   return expression;
 }
 
-/** Kolor bryły według źródła wysokości; wybrany budynek (panel) w kolorze podświetlenia. */
+/** Kolor budynku według przekroczenia wysokości; bez oceny (brak strefy, limitu albo wysokości) – szary. */
+function excessColor() {
+  return [
+    "case",
+    ["==", ["get", "przekroczona_wysokosc"], true],
+    EXCESS_COLORS.przekroczona,
+    ["==", ["get", "przekroczona_wysokosc"], false],
+    EXCESS_COLORS.zgodna,
+    EXCESS_COLORS.brak,
+  ];
+}
+
+/** Kolor płaskiego budynku: stały albo według przekroczenia wysokości. */
+function buildingColor() {
+  return excessOn ? excessColor() : BUILDING_COLOR;
+}
+
+/** Kolor bryły według źródła wysokości albo przekroczenia; wybrany budynek (panel) w kolorze podświetlenia. */
 function building3dColor(selectedId) {
   return [
     "case",
     ["==", ["get", "id_budynku"], selectedId ?? ""],
     SELECTED_COLOR,
-    [
-      "match",
-      ["get", "zrodlo_wysokosci"],
-      "lod1",
-      BUILDING_3D_COLORS.lod1,
-      "domyslna",
-      BUILDING_3D_COLORS.domyslna,
-      BUILDING_3D_NO_HEIGHT_COLOR,
-    ],
+    excessOn
+      ? excessColor()
+      : [
+          "match",
+          ["get", "zrodlo_wysokosci"],
+          "lod1",
+          BUILDING_3D_COLORS.lod1,
+          "domyslna",
+          BUILDING_3D_COLORS.domyslna,
+          BUILDING_3D_NO_HEIGHT_COLOR,
+        ],
   ];
 }
 
@@ -268,7 +293,7 @@ function createMap() {
           type: "fill",
           source: "budynki",
           "source-layer": "budynki",
-          paint: { "fill-color": "#9c7b62", "fill-opacity": 0.6 },
+          paint: { "fill-color": buildingColor(), "fill-opacity": 0.6 },
         },
         {
           id: "budynki-line",
@@ -334,6 +359,10 @@ let map;
 let view3d = localStorage.getItem(VIEW_3D_KEY) === "1";
 // Bryła dopuszczalnej zabudowy w widoku 3D (domyślnie włączona, zapamiętana między wizytami)
 let envelopeOn = localStorage.getItem(ENVELOPE_KEY) !== "0";
+// Kolorowanie budynków według przekroczenia wysokości (domyślnie wyłączone, zapamiętane między wizytami)
+let excessOn = localStorage.getItem(EXCESS_KEY) === "1";
+// Budynek wybrany w panelu – zachowuje kolor wyboru przy zmianie kolorowania brył
+let selectedBuildingId = null;
 
 /** Podświetla obiekty (geometrie GeoJSON z API); każdy nowy wybór czyści wybrany budynek i bryłę działki w 3D. */
 function highlight(...geometries) {
@@ -350,6 +379,7 @@ function showEnvelope(envelope) {
 
 /** Wybrany budynek w widoku 3D: płaskie podświetlenie chowa się pod bryłami, więc bryła dostaje kolor wyboru. */
 function selectBuilding(id) {
+  selectedBuildingId = id;
   if (map.getLayer(BUILDING_3D_LAYER)) map.setPaintProperty(BUILDING_3D_LAYER, "fill-extrusion-color", building3dColor(id));
 }
 
@@ -378,7 +408,29 @@ function applyBuildingView() {
   show(ENVELOPE_LAYERS, view3d && envelopeOn);
   // Przełącznik bryły ma sens tylko w 3D
   $("envelope-3d").disabled = !view3d;
-  $("height-legend").hidden = !view3d;
+  map.setPaintProperty("budynki-fill", "fill-color", buildingColor());
+  map.setPaintProperty(BUILDING_3D_LAYER, "fill-extrusion-color", building3dColor(selectedBuildingId));
+  // Legenda kolorów budynków: przekroczenia (2D i 3D) albo źródła wysokości (3D), w 3D także bryła działki
+  const entries = [
+    ...(excessOn
+      ? [
+          [EXCESS_COLORS.przekroczona, "wysokość ponad limit strefy"],
+          [EXCESS_COLORS.zgodna, "wysokość w limicie strefy"],
+          [EXCESS_COLORS.brak, "bez oceny (brak strefy, limitu albo wysokości)"],
+        ]
+      : view3d
+        ? [
+            [BUILDING_3D_COLORS.lod1, `z ${HEIGHT_SOURCES.lod1}`],
+            [BUILDING_3D_COLORS.domyslna, HEIGHT_SOURCES.domyslna],
+            [BUILDING_3D_NO_HEIGHT_COLOR, `brak wysokości (${FALLBACK_HEIGHT_M} m)`],
+          ]
+        : []),
+    ...(view3d ? [[ENVELOPE_COLOR, "bryła dopuszczalnej zabudowy działki (limit wysokości strefy)"]] : []),
+  ];
+  $("height-legend").replaceChildren(
+    ...entries.map(([color, label]) => el("li", {}, el("span", { class: "swatch", style: `background:${color}` }), label)),
+  );
+  $("height-legend").hidden = !entries.length;
 }
 
 function setView3d(enabled) {
@@ -407,14 +459,13 @@ function setupLayerToggles() {
     localStorage.setItem(ENVELOPE_KEY, envelopeOn ? "1" : "0");
     applyBuildingView();
   });
-  $("height-legend").replaceChildren(
-    ...[
-      [BUILDING_3D_COLORS.lod1, `z ${HEIGHT_SOURCES.lod1}`],
-      [BUILDING_3D_COLORS.domyslna, HEIGHT_SOURCES.domyslna],
-      [BUILDING_3D_NO_HEIGHT_COLOR, `brak wysokości (${FALLBACK_HEIGHT_M} m)`],
-      [ENVELOPE_COLOR, "bryła dopuszczalnej zabudowy działki (limit wysokości strefy)"],
-    ].map(([color, label]) => el("li", {}, el("span", { class: "swatch", style: `background:${color}` }), label)),
-  );
+  const toggleExcess = $("height-excess");
+  toggleExcess.checked = excessOn;
+  toggleExcess.addEventListener("change", () => {
+    excessOn = toggleExcess.checked;
+    localStorage.setItem(EXCESS_KEY, excessOn ? "1" : "0");
+    applyBuildingView();
+  });
   applyBuildingView();
   $("legend").replaceChildren(
     ...Object.entries(ZONES).map(([symbol, [name, color]]) =>

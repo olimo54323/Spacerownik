@@ -134,6 +134,20 @@ def test_3d_view_toggle_and_height_legend_exist_with_fallback_height_as_in_datab
     assert re.search(r"const FALLBACK_HEIGHT_M = ([\d.]+);", script).group(1) == f"{DEFAULT_HEIGHT_M:g}"
 
 
+def test_height_excess_toggle_colours_buildings_by_tile_attribute():
+    index = (WEB / "index.html").read_text(encoding="utf-8")
+    script = (WEB / "app.js").read_text(encoding="utf-8")
+    attributes = LAYERS[TileLayer.BUDYNKI].attributes
+
+    assert 'id="height-excess"' in index and '$("height-excess")' in script
+    assert "AS przekroczona_wysokosc" in attributes
+    assert '["get", "przekroczona_wysokosc"]' in script
+    # Kolorowanie obejmuje budynki płaskie (2D) i bryły (3D)
+    assert '"fill-color": buildingColor()' in script
+    assert re.search(r"function buildingColor\(\) \{\s+return excessOn \? excessColor\(\)", script)
+    assert re.search(r"excessOn\s+\? excessColor\(\)\s+: \[", script)
+
+
 def test_compliance_section_knows_every_status_and_parameter_of_api():
     script = (WEB / "app.js").read_text(encoding="utf-8")
     fields = set(map_api.IndicatorResponse.model_fields)

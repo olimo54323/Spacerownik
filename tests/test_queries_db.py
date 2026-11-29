@@ -29,6 +29,7 @@ from spacerownik.queries.parcels import parcel_at, parcel_details
 from spacerownik.queries.plan import regulation, zone
 from spacerownik.queries.search import SearchKind, search, search_kind
 from spacerownik.queries.status import data_status
+from spacerownik.queries.tiles import LAYERS as TILE_LAYERS
 from spacerownik.queries.tiles import TileLayer, tile, tile_for
 
 pytestmark = pytest.mark.db
@@ -491,6 +492,45 @@ def test_parcel_and_building_tiles_contain_identifiers(conn):
     assert b"budynki" in buildings_tile and b"246401_1.9999.1_BUD" in buildings_tile
     # Atrybuty wysokości dla widoku 3D: nazwy i źródło jako napisy, wysokość jako liczba
     assert b"wysokosc" in buildings_tile and b"zrodlo_wysokosci" in buildings_tile and b"lod1" in buildings_tile
+
+
+def _building_tile_attributes(conn: psycopg.Connection) -> dict[str, tuple]:
+    """Limit strefy i przekroczenie wysokości budynków: te same wyrażenia i złączenia co w kafelku budynków."""
+    spec = TILE_LAYERS[TileLayer.BUDYNKI]
+    cursor = conn.execute(f"SELECT {spec.attributes} FROM {spec.table} t {spec.join}")
+    names = [column.name for column in cursor.description]
+    rows = [dict(zip(names, row, strict=True)) for row in cursor.fetchall()]
+    return {row["id_budynku"]: (row["maks_wysokosc_strefy"], row["przekroczona_wysokosc"]) for row in rows}
+
+
+def _cover_buildings_1_and_3(conn: psycopg.Connection, limit: float) -> None:
+    # Strefa obejmująca całe budynki 1 i 3 (w próbce budynek 1 leży na granicy strefy), budynek 2 poza strefą
+    conn.execute(
+        "UPDATE public.strefa_planistyczna SET maks_wysokosc_zabudowy = %s,"
+        " geom = ST_Multi(ST_MakeEnvelope(507990, 329990, 508020, 330060, 2180))",
+        (limit,),
+    )
+
+
+def test_building_tile_compares_height_with_zone_limit(conn):
+    _cover_buildings_1_and_3(conn, 24.0)
+
+    attributes = _building_tile_attributes(conn)
+    buildings_tile = _tile_with(conn, TileLayer.BUDYNKI, 508010, 330010, 16)
+
+    # Budynek 1: 6,5 m przy limicie 24 m; budynek 2 poza strefą; budynek 3 bez wysokości – bez oceny
+    assert attributes["246401_1.9999.1_BUD"] == (24.0, False)
+    assert attributes["246401_1.9999.2_BUD"] == (None, None)
+    assert attributes["246401_1.9999.3_BUD"] == (24.0, None)
+    assert b"maks_wysokosc_strefy" in buildings_tile and b"przekroczona_wysokosc" in buildings_tile
+
+
+def test_building_height_equal_to_limit_after_rounding_is_not_exceeded(conn):
+    _cover_buildings_1_and_3(conn, 6.50)
+    assert _building_tile_attributes(conn)["246401_1.9999.1_BUD"] == (6.5, False)
+
+    _cover_buildings_1_and_3(conn, 6.49)
+    assert _building_tile_attributes(conn)["246401_1.9999.1_BUD"] == (6.49, True)
 
 
 def test_zone_tile_contains_zone_with_research_flag(conn):

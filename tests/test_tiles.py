@@ -44,4 +44,6 @@ def test_building_layer_has_height_and_its_source_from_heights_table():
 
     # LEFT JOIN: budynek bez przeliczonej wysokości też jest w kafelku (z pustymi atrybutami wysokości)
     assert spec.join.startswith("LEFT JOIN spacerownik.budynek_wysokosc w")
-    assert "AS wysokosc," in spec.attributes and spec.attributes.endswith("AS zrodlo_wysokosci")
+    assert "AS wysokosc," in spec.attributes and "AS zrodlo_wysokosci," in spec.attributes
+    # Budynek poza strefą planu też jest w kafelku (bez limitu i oceny przekroczenia)
+    assert "LEFT JOIN LATERAL" in spec.join and spec.attributes.endswith("AS przekroczona_wysokosc")

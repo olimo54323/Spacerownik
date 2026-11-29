@@ -12,6 +12,8 @@ from enum import StrEnum
 
 import psycopg
 
+from spacerownik.queries.compliance import PRECISION
+
 # Rozdzielczość kafelka i bufor (w jednostkach siatki) – wartości domyślne MVT
 EXTENT = 4096
 BUFFER = 64
@@ -39,13 +41,23 @@ class LayerSpec:
 
 LAYERS = {
     TileLayer.DZIALKI: LayerSpec("public.dzialka", "t.id_dzialki, t.numer_dzialki", min_zoom=14),
-    # Wysokość i jej źródło (lod1, domyslna) do brył 3D; budynek bez przeliczonej wysokości ma je puste
+    # Wysokość i jej źródło (lod1, domyslna) do brył 3D; budynek bez przeliczonej wysokości ma je puste.
+    # Przekroczenie wysokości: wysokość budynku wobec limitu strefy planu w punkcie wewnętrznym budynku,
+    # zaokrąglone jak w ocenie zgodności; puste bez strefy, bez limitu albo bez wysokości budynku
     TileLayer.BUDYNKI: LayerSpec(
         "public.budynek",
         "t.id_budynku, t.rodzaj, t.kondygnacje_nadziemne,"
-        " w.wysokosc_m::float8 AS wysokosc, w.zrodlo AS zrodlo_wysokosci",
+        " w.wysokosc_m::float8 AS wysokosc, w.zrodlo AS zrodlo_wysokosci,"
+        " s.maks_wysokosc_zabudowy::float8 AS maks_wysokosc_strefy,"
+        f" round(w.wysokosc_m, {PRECISION}) > round(s.maks_wysokosc_zabudowy, {PRECISION}) AS przekroczona_wysokosc",
         min_zoom=14,
-        join="LEFT JOIN spacerownik.budynek_wysokosc w ON w.id_budynku = t.id_budynku",
+        # Punkt na granicy dwóch stref: strefa z niższym limitem (ostrzejsza ocena)
+        join="LEFT JOIN spacerownik.budynek_wysokosc w ON w.id_budynku = t.id_budynku"
+        " LEFT JOIN LATERAL ("
+        " SELECT z.maks_wysokosc_zabudowy FROM public.strefa_planistyczna z"
+        " WHERE ST_Intersects(z.geom, ST_PointOnSurface(t.geom))"
+        " ORDER BY z.maks_wysokosc_zabudowy NULLS LAST, z.oznaczenie LIMIT 1"
+        ") s ON true",
     ),
     TileLayer.STREFY: LayerSpec(
         "public.strefa_planistyczna",
