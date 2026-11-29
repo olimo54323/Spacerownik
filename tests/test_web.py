@@ -209,6 +209,37 @@ def test_walk_mode_elements_exist_with_eye_height():
     assert '"Spacer stąd"' in script
 
 
+def test_walk_starts_before_building_from_panels_and_resumes_stored_place():
+    index = (WEB / "index.html").read_text(encoding="utf-8")
+    script = (WEB / "app.js").read_text(encoding="utf-8")
+
+    # Panel budynku i panel działki wybranej po adresie startują przed budynkiem, działka – ze swojego środka
+    assert script.count('"Spacer przed budynkiem"') == 2
+    assert "walkBeforeBuilding(building.geometry)" in script
+    assert "walkToAddress(addressPoint, addressBuilding)" in script
+    # Wyszukiwarka przekazuje punkt adresowy i budynek pod adresem z wyniku /api/search
+    assert "addressPoint: { lng: result.lon, lat: result.lat }" in script
+    assert "addressBuilding: result.id_budynku" in script
+    assert {"lon", "lat", "id_budynku"} <= set(map_api.SearchResultResponse.model_fields)
+    # Zapamiętane miejsce spaceru i powrót do niego
+    assert 'id="walk-resume"' in index and '$("walk-resume")' in script
+    assert 'const WALK_PLACE_KEY = "spacerownik.walkPlace";' in script
+    assert "localStorage.setItem(WALK_PLACE_KEY" in script and "storedObject(WALK_PLACE_KEY)" in script
+
+
+def test_walk_start_constants_are_reasonable():
+    script = (WEB / "app.js").read_text(encoding="utf-8")
+
+    def constant(name: str) -> float:
+        return float(re.search(rf"^const {name} = ([\d.]+);", script, flags=re.MULTILINE).group(1))
+
+    # Wyjście za obrys co 1 m i 5 m odstępu od ściany; zapis miejsca spaceru co 2 s
+    assert constant("WALK_EXIT_STEP_M") == 1
+    assert constant("WALK_START_DISTANCE_M") == 5
+    assert 0 < constant("ADDRESS_MIN_OFFSET_M") < constant("WALK_START_DISTANCE_M")
+    assert constant("WALK_PLACE_SAVE_MS") == 2000
+
+
 def test_walk_mode_restores_map_and_keeps_camera_below_horizontal():
     script = (WEB / "app.js").read_text(encoding="utf-8")
 

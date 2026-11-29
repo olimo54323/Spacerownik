@@ -219,6 +219,9 @@ body { display: flex; flex-direction: column; }
   cursor: pointer;
 }
 .layers .walk-start:disabled { opacity: 0.5; cursor: default; }
+/* Przyciski spaceru w jednym rzędzie (okienko warstw i panel działki) */
+.walk-buttons { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.layers .walk-buttons .walk-start { margin-top: 0; }
 
 .walk-bar {
   position: absolute;

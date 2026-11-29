@@ -97,8 +97,11 @@
       <label><input type="checkbox" id="envelope-3d"> Bryła dopuszczalnej zabudowy</label>
       <label><input type="checkbox" id="height-excess"> Przekroczenia wysokości</label>
       <ul id="height-legend" class="legend" hidden></ul>
-      <!-- Spacer ze środka widoku mapy; aktywny po wczytaniu mapy -->
-      <button id="walk-start" class="walk-start" type="button" disabled>Spacer</button>
+      <!-- Spacer ze środka widoku mapy albo z zapamiętanego miejsca; aktywne po wczytaniu mapy -->
+      <div class="walk-buttons">
+        <button id="walk-start" class="walk-start" type="button" disabled>Spacer</button>
+        <button id="walk-resume" class="walk-start" type="button" disabled>Wróć do spaceru</button>
+      </div>
       <details>
         <summary>Legenda stref</summary>
         <ul id="legend" class="legend"></ul>

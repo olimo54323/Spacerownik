@@ -82,6 +82,14 @@ const WALK_MAX_ZOOM = 24;
 // Zapas maxPitch mapy ponad górny kąt wzroku, żeby MapLibre nie przycinał kamery
 const WALK_PITCH_MARGIN = 5;
 const METERS_PER_DEGREE = 111320;
+// Start „przed budynkiem”: wyjście za obrys krokami co 1 m i odstęp od ściany
+const WALK_EXIT_STEP_M = 1;
+const WALK_START_DISTANCE_M = 5;
+// Punkt adresowy bliżej środka obrysu niż tyle nie wskazuje strony ulicy
+const ADDRESS_MIN_OFFSET_M = 1;
+// Ostatnie miejsce spaceru (położenie, kierunek, pochylenie) zapisywane co tyle w trakcie spaceru i przy wyjściu
+const WALK_PLACE_KEY = "spacerownik.walkPlace";
+const WALK_PLACE_SAVE_MS = 2000;
 // Gesty mapy wyłączane na czas spaceru (klawiatura mapy koliduje z WASD i strzałkami) i włączane po wyjściu
 const WALK_HANDLERS = [
   "dragPan",
@@ -519,6 +527,7 @@ function setupLayerToggles() {
   applyBuildingView();
   // Spacer zmienia warstwy, więc dopiero po wczytaniu stylu mapy
   $("walk-start").disabled = false;
+  $("walk-resume").disabled = !storedWalkPlace();
   $("legend").replaceChildren(
     ...Object.entries(ZONES).map(([symbol, [name, color]]) =>
       el("li", {}, el("span", { class: "swatch", style: `background:${color}` }), `${symbol} – ${name}`),
@@ -603,7 +612,7 @@ function updateWalkBar() {
 /** Rozpoczyna spacer w punkcie (LngLat) z podanym kierunkiem; w trakcie spaceru tylko przenosi spacerowicza. */
 function startWalk(lngLat, bearing = map.getBearing()) {
   if (walk) {
-    Object.assign(walk, { lng: lngLat.lng, lat: lngLat.lat, dirty: true });
+    Object.assign(walk, { lng: lngLat.lng, lat: lngLat.lat, bearing, dirty: true });
     return;
   }
   map.stop();
@@ -616,6 +625,7 @@ function startWalk(lngLat, bearing = map.getBearing()) {
     drag: null,
     dirty: true,
     last: performance.now(),
+    savedAt: performance.now(),
     frame: 0,
     saved: { maxZoom: map.getMaxZoom(), maxPitch: map.getMaxPitch(), clamped: map.getCenterClampedToGround() },
   };
@@ -632,6 +642,7 @@ function startWalk(lngLat, bearing = map.getBearing()) {
   map.getCanvasContainer().classList.add("walking");
   $("walk-bar").hidden = false;
   $("walk-start").disabled = true;
+  $("walk-resume").disabled = true;
   walk.frame = requestAnimationFrame(stepWalk);
 }
 
@@ -639,6 +650,7 @@ function startWalk(lngLat, bearing = map.getBearing()) {
 function stopWalk() {
   if (!walk) return;
   cancelAnimationFrame(walk.frame);
+  saveWalkPlace();
   const { lng, lat, bearing, saved } = walk;
   walk = null;
   for (const name of WALK_HANDLERS) map[name].enable();
@@ -652,6 +664,7 @@ function stopWalk() {
   $("view-3d").disabled = false;
   $("walk-bar").hidden = true;
   $("walk-start").disabled = false;
+  $("walk-resume").disabled = !storedWalkPlace();
 }
 
 /** Klatka spaceru: ruch i obrót z wciśniętych klawiszy (prędkość niezależna od liczby klatek na sekundę). */
@@ -680,11 +693,111 @@ function stepWalk(now) {
     placeWalkCamera();
     updateWalkBar();
   }
+  if (now - walk.savedAt >= WALK_PLACE_SAVE_MS) saveWalkPlace();
   walk.frame = requestAnimationFrame(stepWalk);
+}
+
+/** Zapisuje miejsce trwającego spaceru (położenie, kierunek, pochylenie) do powrotu przyciskiem „Wróć do spaceru”. */
+function saveWalkPlace() {
+  const { lng, lat, bearing, pitch } = walk;
+  localStorage.setItem(WALK_PLACE_KEY, JSON.stringify({ lng, lat, bearing, pitch }));
+  walk.savedAt = performance.now();
+}
+
+/** Zapisane miejsce spaceru albo null (brak zapisu albo uszkodzony zapis). */
+function storedWalkPlace() {
+  const place = storedObject(WALK_PLACE_KEY);
+  return [place.lng, place.lat, place.bearing, place.pitch].every(Number.isFinite) ? place : null;
+}
+
+function resumeWalk() {
+  const place = storedWalkPlace();
+  if (!place) return;
+  startWalk({ lng: place.lng, lat: place.lat }, place.bearing);
+  walk.pitch = clamp(place.pitch, WALK_PITCH.min, WALK_MAX_PITCH);
+}
+
+// --- start spaceru przed budynkiem ---
+
+/** Lokalny układ w metrach (x na wschód, y na północ) wokół punktu – wystarczy w skali budynku. */
+function localMeters(origin) {
+  const east = METERS_PER_DEGREE * Math.cos(radians(origin.lat));
+  return {
+    toXY: ([lng, lat]) => [(lng - origin.lng) * east, (lat - origin.lat) * METERS_PER_DEGREE],
+    toLngLat: ([x, y]) => ({ lng: origin.lng + x / east, lat: origin.lat + y / METERS_PER_DEGREE }),
+  };
+}
+
+/** Wielokąty geometrii GeoJSON (Polygon albo MultiPolygon) jako listy pierścieni. */
+const polygonsOf = (geometry) => (geometry.type === "Polygon" ? [geometry.coordinates] : geometry.coordinates);
+
+/** Punkt w wielokącie z dziurami (reguła parzystości po wszystkich pierścieniach, także dziedzińcach). */
+function insidePolygon([x, y], rings) {
+  let inside = false;
+  for (const ring of rings) {
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const [xi, yi] = ring[i];
+      const [xj, yj] = ring[j];
+      if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+    }
+  }
+  return inside;
+}
+
+/**
+ * Miejsce przed budynkiem: ze środka obrysu w kierunku direction (wektor jednostkowy x, y) do ostatniego punktu
+ * w obrysie, za nim WALK_START_DISTANCE_M; kierunek patrzenia z powrotem na budynek.
+ */
+function placeBeforeBuilding(geometry, direction) {
+  const box = bounds(geometry);
+  const center = box.getCenter();
+  const local = localMeters(center);
+  const polygons = polygonsOf(geometry).map((rings) => rings.map((ring) => ring.map(local.toXY)));
+  const [cornerX, cornerY] = local.toXY(box.getNorthEast().toArray());
+  // Środek obrysu bywa poza budynkiem (np. budynek w kształcie litery L) – sprawdzamy całą półprostą do krawędzi
+  const reach = Math.hypot(cornerX, cornerY) + WALK_EXIT_STEP_M;
+  let exit = 0;
+  for (let distance = 0; distance <= reach; distance += WALK_EXIT_STEP_M) {
+    const point = [direction[0] * distance, direction[1] * distance];
+    if (polygons.some((rings) => insidePolygon(point, rings))) exit = distance + WALK_EXIT_STEP_M;
+  }
+  const distance = exit + WALK_START_DISTANCE_M;
+  return {
+    lngLat: local.toLngLat([direction[0] * distance, direction[1] * distance]),
+    bearing: (Math.atan2(-direction[0], -direction[1]) * 180) / Math.PI,
+  };
+}
+
+/**
+ * Spacer przed budynkiem. Z punktem adresowym: od strony tego punktu (punkt EMUiA zwykle leży bliżej elewacji
+ * frontowej niż środek obrysu); bez niego – od dołu ekranu, patrząc w kierunku obrotu mapy.
+ */
+function walkBeforeBuilding(geometry, addressPoint = null) {
+  const center = bounds(geometry).getCenter();
+  let direction = null;
+  if (addressPoint) {
+    const [x, y] = localMeters(center).toXY([addressPoint.lng, addressPoint.lat]);
+    const length = Math.hypot(x, y);
+    if (length >= ADDRESS_MIN_OFFSET_M) direction = [x / length, y / length];
+  }
+  if (!direction) {
+    const bearing = radians(map.getBearing());
+    direction = [-Math.sin(bearing), -Math.cos(bearing)];
+  }
+  const place = placeBeforeBuilding(geometry, direction);
+  startWalk(place.lngLat, place.bearing);
+}
+
+/** Spacer przed budynkiem pod adresem; bez budynku (albo przy błędzie API) – w samym punkcie adresowym. */
+async function walkToAddress(addressPoint, buildingId) {
+  const building = buildingId ? await api(API.building, { id: buildingId }).catch(() => null) : null;
+  if (building?.geometry) walkBeforeBuilding(building.geometry, addressPoint);
+  else startWalk(addressPoint);
 }
 
 function setupWalk() {
   $("walk-start").addEventListener("click", () => startWalk(map.getCenter()));
+  $("walk-resume").addEventListener("click", resumeWalk);
   $("walk-stop").addEventListener("click", stopWalk);
   document.addEventListener("keydown", (event) => {
     // Przy otwartym oknie ustawień klawisze należą do okna (Esc zamyka okno, nie spacer)
@@ -938,7 +1051,7 @@ async function loadParcel(id) {
   return { details, compliance, envelope };
 }
 
-function parcelContent({ details, compliance, envelope }, { address, fit = false } = {}) {
+function parcelContent({ details, compliance, envelope }, { address, addressPoint, addressBuilding, fit = false } = {}) {
   const { parcel, buildings, zones, regulations } = details;
   highlight(parcel.geometry);
   showEnvelope(envelope);
@@ -955,13 +1068,17 @@ function parcelContent({ details, compliance, envelope }, { address, fit = false
   return [
     address ? el("p", { class: "muted" }, address) : null,
     el("h2", {}, `Działka ${parcel.numer_dzialki ?? parcel.id_dzialki}`),
-    parcel.geometry
-      ? el(
-          "p",
-          {},
-          el("button", { type: "button", onclick: () => startWalk(bounds(parcel.geometry).getCenter()) }, "Spacer stąd"),
-        )
-      : null,
+    el(
+      "p",
+      { class: "walk-buttons" },
+      // Działka wybrana po adresie: spacer przed budynkiem pod tym adresem, od strony punktu adresowego
+      addressPoint
+        ? el("button", { type: "button", onclick: () => walkToAddress(addressPoint, addressBuilding) }, "Spacer przed budynkiem")
+        : null,
+      parcel.geometry
+        ? el("button", { type: "button", onclick: () => startWalk(bounds(parcel.geometry).getCenter()) }, "Spacer stąd")
+        : null,
+    ),
     rows([
       ["Identyfikator", parcel.id_dzialki],
       ["Obręb", [parcel.numer_obrebu, parcel.nazwa_obrebu].filter(Boolean).join(" ") || "—"],
@@ -1029,6 +1146,13 @@ function showBuilding(id, { lngLat, parcelId, address } = {}) {
     selectBuilding(building.id_budynku);
     return [
       el("h2", {}, "Budynek"),
+      building.geometry
+        ? el(
+            "p",
+            {},
+            el("button", { type: "button", onclick: () => walkBeforeBuilding(building.geometry) }, "Spacer przed budynkiem"),
+          )
+        : null,
       rows([
         ["Identyfikator", building.id_budynku],
         ["Rodzaj (kod KŚT)", building.rodzaj],
@@ -1141,7 +1265,14 @@ function chooseResult(result) {
   }
   map.flyTo({ center: [result.lon, result.lat], zoom: 18 });
   if (result.kind === "budynek") showBuilding(result.id_budynku, { lngLat: { lng: result.lon, lat: result.lat } });
-  else if (result.id_dzialki) showParcel(result.id_dzialki, { address: result.kind === "adres" ? result.label : null });
+  else if (result.kind === "adres" && result.id_dzialki) {
+    // Punkt adresowy i budynek pod adresem – do spaceru przed budynkiem z panelu działki
+    showParcel(result.id_dzialki, {
+      address: result.label,
+      addressPoint: { lng: result.lon, lat: result.lat },
+      addressBuilding: result.id_budynku,
+    });
+  } else if (result.id_dzialki) showParcel(result.id_dzialki);
   else if (result.id_budynku) showBuilding(result.id_budynku);
 }
 
