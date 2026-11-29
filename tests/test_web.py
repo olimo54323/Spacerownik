@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from spacerownik.api import map as map_api
 from spacerownik.api.app import app, mount_web
 from spacerownik.db.heights import DEFAULT_HEIGHT_M
+from spacerownik.queries.compliance import ComplianceStatus, Parameter
 from spacerownik.queries.tiles import LAYERS, TileLayer
 
 WEB = Path(__file__).parents[1] / "web"
@@ -111,10 +112,13 @@ def test_3d_building_layer_reads_attributes_present_in_building_tiles():
     # Nazwa atrybutu to alias (… AS wysokosc) albo nazwa kolumny (t.rodzaj)
     attributes = {part.split()[-1].removeprefix("t.") for part in LAYERS[TileLayer.BUDYNKI].attributes.split(",")}
 
+    # Bryła dopuszczalnej zabudowy czyta właściwości z /api/parcel/envelope, nie z kafelków
+    envelope = set(map_api.EnvelopePropertiesResponse.model_fields)
+
     used = set(re.findall(r'\["get", "([a-z_]+)"\]', script))
 
     assert {"id_budynku", "wysokosc", "zrodlo_wysokosci"} <= used
-    for name in used - {"symbol"}:  # symbol to atrybut warstwy stref
+    for name in used - {"symbol"} - envelope:  # symbol to atrybut warstwy stref
         assert name in attributes, name
 
 
@@ -128,3 +132,31 @@ def test_3d_view_toggle_and_height_legend_exist_with_fallback_height_as_in_datab
     assert '"fill-extrusion"' in script
     # Bryła budynku bez wysokości ma tyle, ile przeliczenie daje bez danych LoD1
     assert re.search(r"const FALLBACK_HEIGHT_M = ([\d.]+);", script).group(1) == f"{DEFAULT_HEIGHT_M:g}"
+
+
+def test_compliance_section_knows_every_status_and_parameter_of_api():
+    script = (WEB / "app.js").read_text(encoding="utf-8")
+    fields = set(map_api.IndicatorResponse.model_fields)
+
+    # Status bez etykiety albo parametr bez nazwy pokazałby w panelu surową wartość z API
+    for value in [*ComplianceStatus, *Parameter]:
+        assert re.search(rf"^  {value.value}: \[", script, flags=re.MULTILINE), value
+    for field in ("parametr", "limit", "wartosc", "status", "szacowana"):
+        assert field in fields
+        assert f"indicator.{field}" in script
+    assert "wysokosc_kondygnacji_m" in map_api.ParcelComplianceResponse.model_fields
+    assert "compliance?.wysokosc_kondygnacji_m" in script
+
+
+def test_envelope_layer_and_toggle_read_existing_envelope_properties():
+    index = (WEB / "index.html").read_text(encoding="utf-8")
+    script = (WEB / "app.js").read_text(encoding="utf-8")
+    properties = set(map_api.EnvelopePropertiesResponse.model_fields)
+
+    assert 'id="envelope-3d"' in index and '$("envelope-3d")' in script
+    used = set(re.findall(r"limits\.([a-z_0-9]+)", script)) | {"wysokosc_m", "lokalny_id", "oznaczenie"}
+    assert {"maks_pole_zabudowy_m2", "maks_powierzchnia_kondygnacji_m2"} <= used
+    for name in used:
+        assert name in properties, name
+    # Bryła wyciągnięta do limitu wysokości z właściwości obiektu
+    assert '"fill-extrusion-height": ["get", "wysokosc_m"]' in script

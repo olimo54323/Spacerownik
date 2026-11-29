@@ -6,6 +6,8 @@ const API = {
   search: "/api/search",
   parcelAt: "/api/parcels/at",
   parcel: "/api/parcel",
+  parcelCompliance: "/api/parcel/compliance",
+  parcelEnvelope: "/api/parcel/envelope",
   building: "/api/building",
   zone: "/api/zone",
   regulation: "/api/regulation",
@@ -35,6 +37,31 @@ const BUILDING_3D_COLORS = { lod1: "#9c7b62", domyslna: "#e08a3c" };
 const BUILDING_3D_NO_HEIGHT_COLOR = "#a0a0a0";
 const SELECTED_COLOR = "#d1495b";
 const VIEW_3D_KEY = "spacerownik.view3d";
+
+// Bryła dopuszczalnej zabudowy (/api/parcel/envelope): części wybranej działki w strefach wyciągnięte do limitu
+// wysokości strefy; tylko w widoku 3D, gdy włączony przełącznik
+const ENVELOPE_LAYERS = ["bryla-3d", "bryla-line"];
+const ENVELOPE_COLOR = "#2f7dd1";
+const ENVELOPE_KEY = "spacerownik.envelope";
+const EMPTY_COLLECTION = { type: "FeatureCollection", features: [] };
+
+// Wskaźniki zgodności z /api/parcel/compliance: nazwa parametru i zapis wartości (limitu i stanu)
+const COMPLIANCE_PARAMETERS = {
+  maks_wysokosc_zabudowy: ["Wysokość zabudowy", (value) => `${number(value, 1)} m`],
+  maks_udzial_powierzchni_zabudowy: ["Udział powierzchni zabudowy", (value) => `${number(value, 1)}%`],
+  maks_nadziemna_intensywnosc_zabudowy: ["Nadziemna intensywność zabudowy", (value) => number(value, 2)],
+  min_udzial_powierzchni_biologicznie_czynnej: ["Powierzchnia biologicznie czynna", (value) => `${number(value, 0)}%`],
+};
+// Parametr z limitem dolnym (wymagane minimum); pozostałe to limity górne
+const COMPLIANCE_MINIMUM = "min_udzial_powierzchni_biologicznie_czynnej";
+// Statusy wskaźnika: etykieta i klasa koloru
+const COMPLIANCE_STATUSES = {
+  zgodny: ["zgodny", "status-zgodny"],
+  przekroczony: ["przekroczony", "status-przekroczony"],
+  brak_limitu: ["brak limitu", "status-szary"],
+  brak_danych: ["brak danych", "status-szary"],
+  nie_oceniany: ["nie oceniany", "status-szary"],
+};
 
 // Symbole stref planu ogólnego (rozporządzenie w sprawie planu ogólnego gminy)
 const ZONES = {
@@ -204,6 +231,7 @@ function createMap() {
         dzialki: tileSource("dzialki"),
         budynki: tileSource("budynki"),
         wybor: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
+        bryla: { type: "geojson", data: EMPTY_COLLECTION },
       },
       layers: [
         { id: "osm", type: "raster", source: "osm", paint: { "raster-saturation": -0.6 } },
@@ -264,6 +292,27 @@ function createMap() {
           },
         },
         {
+          // Części działki bez limitu wysokości strefy nie mają bryły (tylko obrys na ziemi)
+          id: "bryla-3d",
+          type: "fill-extrusion",
+          source: "bryla",
+          filter: ["==", ["typeof", ["get", "wysokosc_m"]], "number"],
+          layout: { visibility: "none" },
+          paint: {
+            "fill-extrusion-color": ENVELOPE_COLOR,
+            "fill-extrusion-height": ["get", "wysokosc_m"],
+            "fill-extrusion-base": 0,
+            "fill-extrusion-opacity": 0.25,
+          },
+        },
+        {
+          id: "bryla-line",
+          type: "line",
+          source: "bryla",
+          layout: { visibility: "none" },
+          paint: { "line-color": ENVELOPE_COLOR, "line-width": 2, "line-dasharray": [2, 1] },
+        },
+        {
           id: "wybor-fill",
           type: "fill",
           source: "wybor",
@@ -283,12 +332,20 @@ function createMap() {
 let map;
 // Widok 3D budynków (zapamiętany między wizytami)
 let view3d = localStorage.getItem(VIEW_3D_KEY) === "1";
+// Bryła dopuszczalnej zabudowy w widoku 3D (domyślnie włączona, zapamiętana między wizytami)
+let envelopeOn = localStorage.getItem(ENVELOPE_KEY) !== "0";
 
-/** Podświetla obiekty (geometrie GeoJSON z API); pusta lista czyści wybór, także wybrany budynek w 3D. */
+/** Podświetla obiekty (geometrie GeoJSON z API); każdy nowy wybór czyści wybrany budynek i bryłę działki w 3D. */
 function highlight(...geometries) {
   const features = geometries.filter(Boolean).map((geometry) => ({ type: "Feature", geometry, properties: {} }));
   map.getSource("wybor").setData({ type: "FeatureCollection", features });
+  map.getSource("bryla").setData(EMPTY_COLLECTION);
   selectBuilding(null);
+}
+
+/** Bryła dopuszczalnej zabudowy wybranej działki (FeatureCollection z /api/parcel/envelope). */
+function showEnvelope(envelope) {
+  map.getSource("bryla").setData(envelope ?? EMPTY_COLLECTION);
 }
 
 /** Wybrany budynek w widoku 3D: płaskie podświetlenie chowa się pod bryłami, więc bryła dostaje kolor wyboru. */
@@ -312,12 +369,15 @@ function reloadTiles() {
   }
 }
 
-/** Budynki płaskie albo bryły 3D – zależnie od przełącznika „Budynki” i widoku 3D. */
+/** Budynki płaskie albo bryły 3D – zależnie od przełącznika „Budynki” i widoku 3D – oraz bryła dopuszczalnej zabudowy. */
 function applyBuildingView() {
   const visible = document.querySelector('[data-layer="budynki"]').checked;
   const show = (ids, on) => ids.forEach((id) => map.setLayoutProperty(id, "visibility", on ? "visible" : "none"));
   show(LAYER_GROUPS.budynki, visible && !view3d);
   show([BUILDING_3D_LAYER], visible && view3d);
+  show(ENVELOPE_LAYERS, view3d && envelopeOn);
+  // Przełącznik bryły ma sens tylko w 3D
+  $("envelope-3d").disabled = !view3d;
   $("height-legend").hidden = !view3d;
 }
 
@@ -340,11 +400,19 @@ function setupLayerToggles() {
   const toggle3d = $("view-3d");
   toggle3d.checked = view3d;
   toggle3d.addEventListener("change", () => setView3d(toggle3d.checked));
+  const toggleEnvelope = $("envelope-3d");
+  toggleEnvelope.checked = envelopeOn;
+  toggleEnvelope.addEventListener("change", () => {
+    envelopeOn = toggleEnvelope.checked;
+    localStorage.setItem(ENVELOPE_KEY, envelopeOn ? "1" : "0");
+    applyBuildingView();
+  });
   $("height-legend").replaceChildren(
     ...[
       [BUILDING_3D_COLORS.lod1, `z ${HEIGHT_SOURCES.lod1}`],
       [BUILDING_3D_COLORS.domyslna, HEIGHT_SOURCES.domyslna],
       [BUILDING_3D_NO_HEIGHT_COLOR, `brak wysokości (${FALLBACK_HEIGHT_M} m)`],
+      [ENVELOPE_COLOR, "bryła dopuszczalnej zabudowy działki (limit wysokości strefy)"],
     ].map(([color, label]) => el("li", {}, el("span", { class: "swatch", style: `background:${color}` }), label)),
   );
   applyBuildingView();
@@ -380,7 +448,11 @@ function planLink(text, show, lokalnyId, parcelId, address) {
   return lokalnyId ? el("a", { onclick: () => show(lokalnyId, { fit: true, parcelId, address }) }, text) : text;
 }
 
-function zoneSection(zone, parcelId, address) {
+/**
+ * Sekcja strefy w panelu działki z oceną zgodności części działki (compliance: część z /api/parcel/compliance,
+ * undefined – nie udało się wczytać) i dopuszczalną zabudową z bryły (envelope: obiekt z /api/parcel/envelope).
+ */
+function zoneSection(zone, parcelId, address, { compliance, envelope, floorHeight } = {}) {
   return el(
     "div",
     { class: "zone", style: `--zone-color:${zoneColor(zone.symbol)}` },
@@ -391,6 +463,74 @@ function zoneSection(zone, parcelId, address) {
       ` – ${zoneName(zone.symbol, zone.nazwa)}`,
     ),
     rows([["Część działki", `${area(zone.pole_m2)} (${percent(zone.udzial)})`], ...zoneParameters(zone)]),
+    complianceSection(compliance, envelope, floorHeight),
+  );
+}
+
+// Część działki w strefie w odpowiedziach compliance i envelope odpowiada strefie z /api/parcel po tym kluczu
+const zoneKey = (zone) => `${zone.lokalny_id ?? ""}|${zone.oznaczenie}`;
+
+/** Zgodność zabudowy części działki z parametrami strefy i dopuszczalna zabudowa (bryła). */
+function complianceSection(part, envelope, floorHeight) {
+  const heading = el("h5", {}, "Zgodność ze strefą");
+  if (part === undefined) return [heading, el("p", { class: "muted" }, "Nie udało się wczytać oceny zgodności.")];
+  if (part === null) return null;
+  const estimated = part.wskazniki.some((indicator) => indicator.szacowana);
+  const coverage = part.wskazniki.find((indicator) => indicator.parametr === "maks_udzial_powierzchni_zabudowy");
+  const built = coverage?.wartosc === null || coverage?.wartosc === undefined ? null : (coverage.wartosc * part.pole_m2) / 100;
+  const limits = envelope?.properties;
+  return [
+    heading,
+    el(
+      "table",
+      { class: "compliance" },
+      el("thead", {}, el("tr", {}, ["Parametr", "Limit", "Stan", "Wynik"].map((title) => el("th", {}, title)))),
+      el("tbody", {}, part.wskazniki.map((indicator) => complianceRow(indicator))),
+    ),
+    estimated
+      ? el(
+          "p",
+          { class: "note" },
+          `* z wysokości szacowanej albo z kondygnacji liczonych z wysokości (${number(floorHeight, 0)} m na kondygnację)`,
+        )
+      : null,
+    limits
+      ? rows([
+          [
+            "Dopuszczalna zabudowa",
+            limits.maks_pole_zabudowy_m2 === null
+              ? "brak limitu"
+              : `${area(limits.maks_pole_zabudowy_m2)}${built === null ? "" : ` (jest ${area(built)})`}`,
+          ],
+          [
+            "Dopuszczalna powierzchnia kondygnacji",
+            limits.maks_powierzchnia_kondygnacji_m2 === null ? "brak limitu" : area(limits.maks_powierzchnia_kondygnacji_m2),
+          ],
+          [
+            "Bryła dopuszczalnej zabudowy",
+            limits.wysokosc_m === null ? "brak limitu wysokości" : `do ${number(limits.wysokosc_m, 1)} m (widok 3D)`,
+          ],
+        ])
+      : null,
+  ];
+}
+
+/** Wiersz wskaźnika: limit (dla minimum ze znakiem ≥), stan zabudowy (* – szacowany) i status. */
+function complianceRow(indicator) {
+  const [name, format] = COMPLIANCE_PARAMETERS[indicator.parametr] ?? [indicator.parametr, (value) => number(value, 2)];
+  const [label, cssClass] = COMPLIANCE_STATUSES[indicator.status] ?? [indicator.status, "status-szary"];
+  const limit =
+    indicator.limit === null
+      ? "—"
+      : `${indicator.parametr === COMPLIANCE_MINIMUM ? "≥ " : "≤ "}${format(indicator.limit)}`;
+  const value = indicator.wartosc === null ? "—" : `${format(indicator.wartosc)}${indicator.szacowana ? " *" : ""}`;
+  return el(
+    "tr",
+    {},
+    el("th", {}, name),
+    el("td", {}, limit),
+    el("td", {}, value),
+    el("td", {}, el("span", { class: `status ${cssClass}` }, label)),
   );
 }
 
@@ -416,10 +556,33 @@ function zoneParameters(zone) {
   ];
 }
 
-function parcelContent(details, { address, fit = false } = {}) {
+/**
+ * Szczegóły działki z oceną zgodności i bryłą dopuszczalnej zabudowy; błąd oceny albo bryły nie blokuje panelu
+ * (null – sekcja zgodności z informacją o błędzie, bez bryły).
+ */
+async function loadParcel(id) {
+  const optional = (path) => api(path, { id }).catch(() => null);
+  const [details, compliance, envelope] = await Promise.all([
+    api(API.parcel, { id }),
+    optional(API.parcelCompliance),
+    optional(API.parcelEnvelope),
+  ]);
+  return { details, compliance, envelope };
+}
+
+function parcelContent({ details, compliance, envelope }, { address, fit = false } = {}) {
   const { parcel, buildings, zones, regulations } = details;
   highlight(parcel.geometry);
+  showEnvelope(envelope);
   if (fit) fitTo(parcel.geometry);
+  const parts = new Map((compliance?.strefy ?? []).map((part) => [zoneKey(part), part]));
+  const envelopes = new Map((envelope?.features ?? []).map((feature) => [zoneKey(feature.properties), feature]));
+  // undefined – ocena się nie wczytała; null – część zbyt mała do oceny (pominięta w odpowiedzi)
+  const zoneCompliance = (zone) => ({
+    compliance: compliance ? (parts.get(zoneKey(zone)) ?? null) : undefined,
+    envelope: envelopes.get(zoneKey(zone)),
+    floorHeight: compliance?.wysokosc_kondygnacji_m,
+  });
   const research = zones.some((zone) => zone.dane_badawcze) || regulations.some((r) => r.dane_badawcze);
   return [
     address ? el("p", { class: "muted" }, address) : null,
@@ -434,7 +597,7 @@ function parcelContent(details, { address, fit = false } = {}) {
     el("h3", {}, "Plan ogólny"),
     research ? el("div", { class: "warning" }, RESEARCH_DATA_WARNING) : null,
     zones.length
-      ? zones.map((zone) => zoneSection(zone, parcel.id_dzialki, address))
+      ? zones.map((zone) => zoneSection(zone, parcel.id_dzialki, address, zoneCompliance(zone)))
       : el("p", { class: "muted" }, "Działka nie leży w żadnej strefie planu."),
     regulations.length
       ? [
@@ -468,13 +631,13 @@ function parcelContent(details, { address, fit = false } = {}) {
 }
 
 function showParcel(id, options) {
-  return showInPanel(async () => parcelContent(await api(API.parcel, { id }), options));
+  return showInPanel(async () => parcelContent(await loadParcel(id), options));
 }
 
 function showParcelAt(lngLat) {
   return showInPanel(async () => {
     const parcel = await api(API.parcelAt, { lon: lngLat.lng, lat: lngLat.lat });
-    return parcelContent(await api(API.parcel, { id: parcel.id_dzialki }));
+    return parcelContent(await loadParcel(parcel.id_dzialki));
   });
 }
 
