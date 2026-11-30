@@ -121,7 +121,8 @@ def test_interface_has_walk_mode_with_settings_dialog_and_minimap():
     page = _get("/")[1].decode("utf-8")
     script = _get("/app.js")[1].decode("utf-8")
 
-    walk = ("walk-start", "walk-resume", "walk-bar", "walk-stop")
+    # Tryby w pasku i dymek startu spaceru (ostatnie miejsce, wskazanie na mapie, środek widoku)
+    walk = ("mode-map", "walk-start", "walk-menu", "walk-resume", "walk-pick", "walk-center", "walk-bar", "walk-stop")
     minimap = ("minimap", "minimap-zoom-in", "minimap-zoom-out", "minimap-center", "minimap-resize")
     switches = ("setting-showResearchInfo", "setting-showMinimap", "setting-walkCollision")
     for element_id in (*walk, "settings-open", *minimap, *switches):
@@ -130,7 +131,7 @@ def test_interface_has_walk_mode_with_settings_dialog_and_minimap():
     assert re.findall(r'data-tab="(\w+)"', page) == ["ogolne", "ruch", "kolorystyka", "dane"]
     # Górny kąt wzroku na stałe poniżej 89,25° (od tego kąta MapLibre stawia środek mapy 10 km przed kamerą)
     assert re.search(r"^const WALK_MAX_PITCH = 89;", script, flags=re.MULTILINE)
-    for key in ("walkSettings", "generalSettings", "walkPlace", "minimap"):
+    for key in ("walkSettings", "generalSettings", "walkPlace", "minimap", "basemap"):
         assert f'"spacerownik.{key}"' in script, key
     # Mini-mapa bez obrotu i klawiatury (WASD steruje spacerem), kolizja z obrysów z kafelków budynków
     assert "dragRotate: false," in script and "keyboard: false," in script

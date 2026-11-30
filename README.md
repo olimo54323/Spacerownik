@@ -61,8 +61,11 @@ kolumny, klucze i ograniczenia SRID), a importery są przeniesieniem na Pythona 
   punkty z mapy i wyszukiwarki, przeciągane znaczniki, linia trasy, odcinki z ulicami.
 - Jazda trasą: kamera na wysokości oczu kierowcy przejeżdża wyznaczoną trasę z zadaną prędkością, z postojami
   na przystankach, pauzą i rozglądaniem się.
+- Tryby w górnym pasku: Mapa, Spacer (start z ostatniego miejsca, ze wskazanego na mapie albo ze środka widoku)
+  i Trasa; podkład OSM do wyłączenia na liście warstw.
 - Okno ustawień (zakładki Ogólne, Ruch, Kolorystyka, Dane) zapamiętywanych w przeglądarce: ciemny motyw (także według
-  systemu, z przyciemnionym podkładem), prędkości i czułość spaceru, prędkość jazdy i postój, mini-mapa, kolizja,
+  systemu, z przyciemnionym podkładem), grafika oszczędna dla słabszych komputerów (gęstość pikseli 1, spacer
+  i jazda do 30 klatek/s, niższy kąt wzroku, bryły od zoomu 15, mniejsza pamięć kafelków), prędkości i czułość spaceru, prędkość jazdy i postój, mini-mapa, kolizja,
   informacja o danych badawczych, kolory i krycie budynków, wyboru, bryły dopuszczalnej zabudowy i trasy; stan
   zbiorów w bazie i import z pliku (plan, bryły LoD1, drogi OSM) do pustego zbioru.
 - Wyszukiwarka z zakładkami Adres, Działka, Budynek i POG: wyszukiwanie szybkie (bez względu na wielkość liter
@@ -73,7 +76,7 @@ kolumny, klucze i ograniczenia SRID), a importery są przeniesieniem na Pythona 
 - Testy jednostkowe, testy na bazie PostGIS i testy e2e aplikacji, importu, mapy i tras w Docker Compose
   uruchamiane w GitHub Actions.
 
-**W przygotowaniu:** tryb oszczędnej grafiki dla słabszych komputerów; potem wydanie z tagiem.
+**W przygotowaniu:** wydanie z tagiem.
 
 > **Uruchamiaj lokalnie.** Aplikacja nie ma logowania: import plików i wyznaczanie tras są dostępne dla każdego,
 > kto do niej dotrze. Nie wystawiaj jej publicznie w internecie.

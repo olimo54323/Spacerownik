@@ -105,9 +105,11 @@ const WALK_SETTINGS = {
 const WALK_SETTINGS_KEY = "spacerownik.walkSettings";
 // Ustawienia ogólne (zakładka Ogólne) i ostatnio otwarta zakładka okna ustawień
 // showMinimap i walkCollision są w zakładce Ruch, ale jako przełączniki (wartości logiczne) zapisują się
-// z ustawieniami ogólnymi; theme to motyw interfejsu z listy THEMES ("system" – według ustawień systemu)
+// z ustawieniami ogólnymi; theme to motyw interfejsu z listy THEMES ("system" – według ustawień systemu),
+// graphics – grafika z listy GRAPHICS ("economy" – oszczędna dla słabszych komputerów)
 const THEMES = ["system", "light", "dark"];
-const GENERAL_SETTINGS = { showResearchInfo: true, showMinimap: true, walkCollision: true, theme: "system" };
+const GRAPHICS = ["full", "economy"];
+const GENERAL_SETTINGS = { showResearchInfo: true, showMinimap: true, walkCollision: true, theme: "system", graphics: "full" };
 // Ciemny motyw: podkład OSM przyciemniony i odbarwiony (ten sam podkład, bez innego dostawcy kafelków), granice
 // działek rozjaśnione, żeby były widoczne na ciemnym tle; kolory budynków są w Kolorystyce
 const BASEMAP_PAINT = {
@@ -128,6 +130,16 @@ const WALK_MAX_PITCH = 89;
 const WALK_MAX_ZOOM = 24;
 // Zapas maxPitch mapy ponad górny kąt wzroku, żeby MapLibre nie przycinał kamery
 const WALK_PITCH_MARGIN = 5;
+// Grafika oszczędna (zakładka Ogólne): piksel mapy równy pikselowi CSS (na ekranie o gęstości 2 czterokrotnie mniej
+// pikseli do narysowania), w spacerze i jeździe ok. 30 klatek/s, niższy górny kąt wzroku (mniej kafelków przy
+// horyzoncie), bryły budynków dopiero od zoomu 15 i kafelki spoza widoku tylko z jednego poziomu zoomu (domyślnie
+// w MapLibre 5; ustawiane przy tworzeniu mapy, więc działa po odświeżeniu strony)
+const ECONOMY_PIXEL_RATIO = 1;
+// Klatki spaceru po krótszym odstępie są pomijane; 30 ms, a nie 33 ms, bo przy 60 Hz klatki są co 16,7 ms
+const ECONOMY_FRAME_MS = 30;
+const ECONOMY_MAX_PITCH = 80;
+const ECONOMY_BUILDING_3D_MIN_ZOOM = 15;
+const ECONOMY_TILE_CACHE_ZOOM_LEVELS = 1;
 const METERS_PER_DEGREE = 111320;
 // Start „przed budynkiem”: wyjście za obrys krokami co 1 m i odstęp od ściany
 const WALK_EXIT_STEP_M = 1;
@@ -160,6 +172,9 @@ const OSM_SOURCE = {
   maxzoom: 19,
   attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
 };
+// Podkład OSM wyłączany na liście warstw (zapamiętane w przeglądarce); pod nim jednolite tło w kolorze motywu
+const BASEMAP_KEY = "spacerownik.basemap";
+const BACKGROUND_COLOR = { light: "#efece6", dark: "#22272d" };
 // Gesty mapy wyłączane na czas spaceru (klawiatura mapy koliduje z WASD i strzałkami) i włączane po wyjściu
 const WALK_HANDLERS = [
   "dragPan",
@@ -360,6 +375,7 @@ function createMap() {
     zoom: START_ZOOM,
     pitch: view3d ? PITCH_3D : 0,
     maxZoom: 20,
+    ...graphicsMapOptions(),
     style: {
       version: 8,
       sky: SKY,
@@ -371,10 +387,12 @@ function createMap() {
         budynki: tileSource("budynki"),
         wybor: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
         bryla: { type: "geojson", data: EMPTY_COLLECTION },
-        trasa: { type: "geojson", data: EMPTY_COLLECTION },
+        // Drogi trasy pochodzą z OSM: atrybucja zostaje także przy wyłączonym podkładzie
+        trasa: { type: "geojson", data: EMPTY_COLLECTION, attribution: OSM_SOURCE.attribution },
       },
       layers: [
-        { id: "osm", type: "raster", source: "osm", paint: BASEMAP_PAINT[themeName()] },
+        { id: "tlo", type: "background", paint: { "background-color": BACKGROUND_COLOR[themeName()] } },
+        { id: "osm", type: "raster", source: "osm", layout: basemapLayout(), paint: BASEMAP_PAINT[themeName()] },
         {
           id: "strefy-fill",
           type: "fill",
@@ -496,6 +514,18 @@ let envelopeOn = localStorage.getItem(ENVELOPE_KEY) !== "0";
 let excessOn = localStorage.getItem(EXCESS_KEY) === "1";
 // Budynek wybrany w panelu – zachowuje kolor wyboru przy zmianie kolorowania brył
 let selectedBuildingId = null;
+// Podkład OSM (domyślnie włączony, zapamiętany między wizytami)
+let basemapOn = localStorage.getItem(BASEMAP_KEY) !== "0";
+
+/** Widoczność podkładu OSM w stylu mapy i mini-mapy; ukryta warstwa rastrowa nie pobiera kafelków. */
+const basemapLayout = () => ({ visibility: basemapOn ? "visible" : "none" });
+
+/** Włącza albo wyłącza podkład OSM na mapie i mini-mapie; bez podkładu widać tło w kolorze motywu. */
+function setBasemap(on) {
+  basemapOn = on;
+  localStorage.setItem(BASEMAP_KEY, on ? "1" : "0");
+  for (const target of [map, minimap]) target?.setLayoutProperty("osm", "visibility", basemapLayout().visibility);
+}
 
 /** Podświetla obiekty (geometrie GeoJSON z API); każdy nowy wybór czyści wybrany budynek i bryłę działki w 3D. */
 function highlight(...geometries) {
@@ -578,7 +608,10 @@ function setView3d(enabled) {
 
 function setupLayerToggles() {
   for (const input of document.querySelectorAll("[data-layer]")) {
+    // Podkład: stan zapamiętany, przełącznik obejmuje też mini-mapę
+    if (input.dataset.layer === "podklad") input.checked = basemapOn;
     input.addEventListener("change", () => {
+      if (input.dataset.layer === "podklad") return setBasemap(input.checked);
       if (input.dataset.layer === "budynki") return applyBuildingView();
       const visibility = input.checked ? "visible" : "none";
       for (const id of LAYER_GROUPS[input.dataset.layer]) map.setLayoutProperty(id, "visibility", visibility);
@@ -602,11 +635,9 @@ function setupLayerToggles() {
     applyBuildingView();
   });
   applyBuildingView();
-  // Spacer zmienia warstwy, więc dopiero po wczytaniu stylu mapy
-  $("walk-start").disabled = false;
-  $("walk-resume").disabled = !storedWalkPlace();
-  // Trasa rysuje na źródle mapy, więc też dopiero po wczytaniu stylu
-  $("route-start").disabled = false;
+  applyGraphics();
+  // Spacer zmienia warstwy, a trasa rysuje na źródle mapy – przyciski trybów dopiero po wczytaniu stylu mapy
+  for (const id of MODE_BUTTONS) $(id).disabled = false;
   $("legend").replaceChildren(
     ...Object.entries(ZONES).map(([symbol, [name, color]]) =>
       el("li", {}, el("span", { class: "swatch", style: `background:${color}` }), `${symbol} – ${name}`),
@@ -652,11 +683,15 @@ function setWalkSetting(name, value) {
   localStorage.setItem(WALK_SETTINGS_KEY, JSON.stringify(walkSettings));
 }
 
-/** Ustawienia ogólne z przeglądarki; brak wartości albo zła wartość (inny typ, motyw spoza THEMES) – domyślna. */
+/**
+ * Ustawienia ogólne z przeglądarki; brak wartości albo zła wartość (inny typ, motyw spoza THEMES, grafika spoza
+ * GRAPHICS) – domyślna.
+ */
 function loadGeneralSettings() {
   const stored = storedObject(GENERAL_SETTINGS_KEY);
+  const choices = { theme: THEMES, graphics: GRAPHICS };
   const valid = (name, value) =>
-    name === "theme" ? THEMES.includes(value) : typeof value === typeof GENERAL_SETTINGS[name];
+    choices[name] ? choices[name].includes(value) : typeof value === typeof GENERAL_SETTINGS[name];
   return Object.fromEntries(
     Object.entries(GENERAL_SETTINGS).map(([name, value]) => [name, valid(name, stored[name]) ? stored[name] : value]),
   );
@@ -670,15 +705,46 @@ function themeName() {
   return theme === "dark" || (theme === "system" && DARK_SCHEME.matches) ? "dark" : "light";
 }
 
-/** Motyw: klasa dark na body (zmienne CSS) oraz podkład i granice działek na mapie i mini-mapie. */
+/** Motyw: klasa dark na body (zmienne CSS) oraz tło, podkład i granice działek na mapie i mini-mapie. */
 function applyTheme() {
   const theme = themeName();
   document.body.classList.toggle("dark", theme === "dark");
   // Przed wczytaniem stylu mapy warstw jeszcze nie ma – dostaną motyw ze stylu w createMap i createMinimap
   for (const target of [map, minimap]) {
     if (!target?.getLayer("osm")) continue;
+    target.setPaintProperty("tlo", "background-color", BACKGROUND_COLOR[theme]);
     for (const [name, value] of Object.entries(BASEMAP_PAINT[theme])) target.setPaintProperty("osm", name, value);
     target.setPaintProperty("dzialki-line", "line-color", PARCEL_LINE_COLOR[theme]);
+  }
+}
+
+const economyGraphics = () => generalSettings.graphics === "economy";
+
+/** Górny kąt wzroku w spacerze i jeździe; w grafice oszczędnej niższy. */
+const walkMaxPitch = () => (economyGraphics() ? ECONOMY_MAX_PITCH : WALK_MAX_PITCH);
+
+/**
+ * Opcje konstruktora mapy i mini-mapy zależne od grafiki. W pełnej żadnych: MapLibre łączy opcje z domyślnymi przez
+ * rozwinięcie obiektu, więc klucz z wartością undefined nadpisałby wartość domyślną.
+ */
+function graphicsMapOptions() {
+  return economyGraphics()
+    ? { pixelRatio: ECONOMY_PIXEL_RATIO, maxTileCacheZoomLevels: ECONOMY_TILE_CACHE_ZOOM_LEVELS }
+    : {};
+}
+
+/** Stosuje grafikę: gęstość pikseli mapy i mini-mapy, zoom od którego są bryły budynków, górny kąt wzroku. */
+function applyGraphics() {
+  const economy = economyGraphics();
+  // null przywraca gęstość pikseli ekranu (devicePixelRatio)
+  for (const target of [map, minimap]) target?.setPixelRatio(economy ? ECONOMY_PIXEL_RATIO : null);
+  if (map.getLayer(BUILDING_3D_LAYER)) {
+    map.setLayerZoomRange(BUILDING_3D_LAYER, economy ? ECONOMY_BUILDING_3D_MIN_ZOOM : 0, WALK_MAX_ZOOM);
+  }
+  $("walk-max-pitch").textContent = `${walkMaxPitch()}°`;
+  if (walk) {
+    walk.pitch = Math.min(walk.pitch, walkMaxPitch());
+    walk.dirty = true;
   }
 }
 
@@ -728,6 +794,7 @@ function setGeneralSetting(name, value) {
   generalSettings[name] = value;
   localStorage.setItem(GENERAL_SETTINGS_KEY, JSON.stringify(generalSettings));
   applyGeneralSettings();
+  if (name === "graphics") applyGraphics();
   applyMinimap();
 }
 
@@ -796,12 +863,14 @@ function createMinimap() {
     keyboard: false,
     doubleClickZoom: false,
     attributionControl: false,
+    ...graphicsMapOptions(),
     style: {
       version: 8,
       // Te same źródła co główna mapa (adresy z TILE_VERSION), więc przeglądarka pobiera kafelki raz
       sources: { osm: OSM_SOURCE, dzialki: tileSource("dzialki"), budynki: tileSource("budynki") },
       layers: [
-        { id: "osm", type: "raster", source: "osm", paint: BASEMAP_PAINT[themeName()] },
+        { id: "tlo", type: "background", paint: { "background-color": BACKGROUND_COLOR[themeName()] } },
+        { id: "osm", type: "raster", source: "osm", layout: basemapLayout(), paint: BASEMAP_PAINT[themeName()] },
         {
           id: "dzialki-line",
           type: "line",
@@ -925,12 +994,15 @@ function startWalk(lngLat, bearing = map.getBearing()) {
     Object.assign(walk, { lng: lngLat.lng, lat: lngLat.lat, bearing, dirty: true });
     return;
   }
+  // Start z panelu w trakcie wskazywania miejsca albo przy otwartym dymku kończy wybór miejsca startu
+  closeWalkMenu();
+  setWalkPicking(false);
   map.stop();
   walk = {
     lng: lngLat.lng,
     lat: lngLat.lat,
     bearing,
-    pitch: WALK_PITCH.start,
+    pitch: Math.min(WALK_PITCH.start, walkMaxPitch()),
     keys: new Set(),
     drag: null,
     dirty: true,
@@ -951,8 +1023,7 @@ function startWalk(lngLat, bearing = map.getBearing()) {
   for (const name of WALK_HANDLERS) map[name].disable();
   map.getCanvasContainer().classList.add("walking");
   $("walk-bar").hidden = false;
-  $("walk-start").disabled = true;
-  $("walk-resume").disabled = true;
+  updateModeButtons();
   applyMinimap();
   walk.frame = requestAnimationFrame(stepWalk);
 }
@@ -976,14 +1047,18 @@ function stopWalk() {
   $("walk-bar").hidden = true;
   $("walk-bar").classList.remove("driving");
   $("walk-stop").textContent = "Zakończ spacer (Esc)";
-  $("walk-start").disabled = false;
-  $("walk-resume").disabled = !storedWalkPlace();
+  updateModeButtons();
   applyMinimap();
 }
 
 /** Klatka spaceru: ruch i obrót z wciśniętych klawiszy (prędkość niezależna od liczby klatek na sekundę). */
 function stepWalk(now) {
   if (!walk) return;
+  // Grafika oszczędna: klatka po krótszym odstępie pominięta – kamera stoi, więc MapLibre nie rysuje mapy od nowa
+  if (economyGraphics() && now - walk.last < ECONOMY_FRAME_MS) {
+    walk.frame = requestAnimationFrame(stepWalk);
+    return;
+  }
   const dt = Math.min((now - walk.last) / 1000, 0.1);
   walk.last = now;
   if (walk.drive) {
@@ -1002,7 +1077,7 @@ function stepWalk(now) {
     const running = keys.has("ShiftLeft") || keys.has("ShiftRight");
     const step = (running ? walkSettings.runSpeed : walkSettings.walkSpeed) * dt;
     walk.bearing += turn * walkSettings.turnSpeed * dt;
-    walk.pitch = clamp(walk.pitch + tilt * PITCH_DEG_S * dt, WALK_PITCH.min, WALK_MAX_PITCH);
+    walk.pitch = clamp(walk.pitch + tilt * PITCH_DEG_S * dt, WALK_PITCH.min, walkMaxPitch());
     // Kierunek 0° to północ: przód to (cos, sin) w (północ, wschód), krok w prawo to kierunek + 90°
     const angle = radians(walk.bearing);
     const north = (forward * Math.cos(angle) - side * Math.sin(angle)) * step;
@@ -1077,7 +1152,7 @@ function moveWalker(dLng, dLat) {
   walk.lat += dLat;
 }
 
-/** Zapisuje miejsce trwającego spaceru (położenie, kierunek, pochylenie) do powrotu przyciskiem „Wróć do spaceru”. */
+/** Zapisuje miejsce trwającego spaceru (położenie, kierunek, pochylenie) do powrotu opcją „Ostatnie miejsce”. */
 function saveWalkPlace() {
   const { lng, lat, bearing, pitch } = walk;
   localStorage.setItem(WALK_PLACE_KEY, JSON.stringify({ lng, lat, bearing, pitch }));
@@ -1094,7 +1169,7 @@ function resumeWalk() {
   const place = storedWalkPlace();
   if (!place) return;
   startWalk({ lng: place.lng, lat: place.lat }, place.bearing);
-  walk.pitch = clamp(place.pitch, WALK_PITCH.min, WALK_MAX_PITCH);
+  walk.pitch = clamp(place.pitch, WALK_PITCH.min, walkMaxPitch());
 }
 
 // --- start spaceru przed budynkiem ---
@@ -1175,9 +1250,120 @@ async function walkToAddress(addressPoint, buildingId) {
   else startWalk(addressPoint);
 }
 
+// --- tryby: Mapa, Spacer, Trasa ---
+
+// Przyciski trybów na środku górnego paska; Spacer otwiera dymek z wyborem miejsca startu
+const MODE_BUTTONS = ["mode-map", "walk-start", "route-start"];
+// „Wskaż na mapie”: następne kliknięcie mapy zaczyna spacer w tym miejscu
+let walkPicking = false;
+
+/** Bieżący tryb: spacer, trasa (także jazda trasą – zaczyna się w panelu Trasa) albo mapa. */
+function appMode() {
+  if (walk && !walk.drive) return "spacer";
+  return routeMode ? "trasa" : "mapa";
+}
+
+/** Wciśnięty przycisk bieżącego trybu; Spacer także w czasie wskazywania miejsca startu. */
+function updateModeButtons() {
+  const mode = appMode();
+  $("mode-map").setAttribute("aria-pressed", String(mode === "mapa" && !walkPicking));
+  $("walk-start").setAttribute("aria-pressed", String(mode === "spacer" || walkPicking));
+  $("route-start").setAttribute("aria-pressed", String(mode === "trasa"));
+}
+
+/** Przechodzi do trybu: kończy spacer (w trybie Trasa zostawia jazdę), wskazywanie i tryb trasy, jeśli trzeba. */
+function setAppMode(mode) {
+  closeWalkMenu();
+  setWalkPicking(false);
+  if (walk && !(mode === "trasa" && walk.drive)) stopWalk();
+  if (routeMode !== (mode === "trasa")) setRouteMode(mode === "trasa");
+  updateModeButtons();
+}
+
+function setWalkPicking(enabled) {
+  walkPicking = enabled;
+  map.getCanvasContainer().classList.toggle("walk-picking", enabled);
+  updateModeButtons();
+}
+
+function openWalkMenu() {
+  const menu = $("walk-menu");
+  // Dymek pod przyciskiem Spacer; Ostatnie miejsce tylko z zapisanym spacerem
+  menu.style.left = `${$("walk-start").offsetLeft}px`;
+  $("walk-resume").disabled = !storedWalkPlace();
+  menu.hidden = false;
+  $("walk-start").setAttribute("aria-expanded", "true");
+  menu.querySelector("button:not(:disabled)").focus();
+}
+
+function closeWalkMenu() {
+  $("walk-menu").hidden = true;
+  $("walk-start").setAttribute("aria-expanded", "false");
+}
+
+/** Opcja dymka: wyjście z bieżącego trybu (także z jazdy i trybu trasy), potem start spaceru. */
+function chooseWalkStart(begin) {
+  setAppMode("mapa");
+  begin();
+}
+
+/** Budynek pod punktem ekranu: w widoku 3D bryła (także jej ściana), w 2D obrys; ukryta warstwa – brak. */
+function buildingAt(point) {
+  const layer = view3d ? BUILDING_3D_LAYER : "budynki-fill";
+  const visible = map.getLayoutProperty(layer, "visibility") !== "none";
+  const [building] = visible ? map.queryRenderedFeatures(point, { layers: [layer] }) : [];
+  return building?.properties.id_budynku ?? null;
+}
+
+/** Spacer ze wskazanego miejsca; kliknięcie w budynek – przed budynkiem, od strony kliknięcia. */
+async function walkFromPoint(event) {
+  setWalkPicking(false);
+  const id = buildingAt(event.point);
+  const building = id ? await api(API.building, { id }).catch(() => null) : null;
+  // Kliknięty punkt wskazuje stronę budynku tak jak punkt adresowy (blisko środka obrysu – od dołu ekranu)
+  if (building?.geometry) walkBeforeBuilding(building.geometry, event.lngLat);
+  else startWalk(event.lngLat);
+}
+
+function setupModes() {
+  const button = $("walk-start");
+  const menu = $("walk-menu");
+  $("mode-map").addEventListener("click", () => setAppMode("mapa"));
+  $("route-start").addEventListener("click", () => setAppMode("trasa"));
+  button.addEventListener("click", () => {
+    // W spacerze przycisk tylko pokazuje tryb; ze spaceru wychodzi się przyciskiem Mapa albo Esc
+    if (appMode() === "spacer") return;
+    if (menu.hidden) openWalkMenu();
+    else closeWalkMenu();
+  });
+  $("walk-resume").addEventListener("click", () => chooseWalkStart(resumeWalk));
+  $("walk-pick").addEventListener("click", () => chooseWalkStart(() => setWalkPicking(true)));
+  $("walk-center").addEventListener("click", () => chooseWalkStart(() => startWalk(map.getCenter())));
+  // Strzałki przechodzą między dostępnymi opcjami dymka (Enter i spacja wybierają jak na przycisku)
+  menu.addEventListener("keydown", (event) => {
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    event.preventDefault();
+    const items = [...menu.querySelectorAll("button:not(:disabled)")];
+    const step = event.key === "ArrowDown" ? 1 : -1;
+    const index = items.indexOf(document.activeElement);
+    const next = index < 0 ? (step > 0 ? 0 : items.length - 1) : (index + step + items.length) % items.length;
+    items[next].focus();
+  });
+  // Kliknięcie poza dymkiem i przyciskiem Spacer zamyka dymek
+  document.addEventListener("pointerdown", (event) => {
+    if (!menu.hidden && !menu.contains(event.target) && !button.contains(event.target)) closeWalkMenu();
+  });
+  // Esc zamyka dymek (fokus wraca na przycisk) albo przerywa wskazywanie miejsca startu
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    if (!menu.hidden) {
+      closeWalkMenu();
+      button.focus();
+    } else if (walkPicking) setWalkPicking(false);
+  });
+}
+
 function setupWalk() {
-  $("walk-start").addEventListener("click", () => startWalk(map.getCenter()));
-  $("walk-resume").addEventListener("click", resumeWalk);
   $("walk-stop").addEventListener("click", stopWalk);
   // Nowe kafelki budynków (np. dalsze po przejściu kawałka) – lista obrysów do kolizji odświeżana przy następnym kroku
   map.on("sourcedata", (event) => {
@@ -1216,7 +1402,7 @@ function setupWalk() {
     walk.pitch = clamp(
       walk.pitch - (event.clientY - walk.drag.y) * degreesPerPixel,
       WALK_PITCH.min,
-      WALK_MAX_PITCH,
+      walkMaxPitch(),
     );
     walk.drag = { x: event.clientX, y: event.clientY };
     walk.dirty = true;
@@ -1332,6 +1518,10 @@ function setupSettings() {
   for (const radio of dialog.querySelectorAll('input[name="theme"]')) {
     radio.checked = radio.value === generalSettings.theme;
     radio.addEventListener("change", () => setGeneralSetting("theme", radio.value));
+  }
+  for (const radio of dialog.querySelectorAll('input[name="graphics"]')) {
+    radio.checked = radio.value === generalSettings.graphics;
+    radio.addEventListener("change", () => setGeneralSetting("graphics", radio.value));
   }
   // Motyw „według systemu” idzie za zmianą motywu systemu bez odświeżania strony
   DARK_SCHEME.addEventListener("change", () => {
@@ -1688,12 +1878,10 @@ function showRegulation(id, { fit = false, parcelId, address } = {}) {
 function onMapClick(event) {
   // W jeździe kliknięcie służy tylko rozglądaniu (zmiana punktów skasowałaby trasę pod jadącym)
   if (walk?.drive) return;
+  if (walkPicking) return walkFromPoint(event);
   if (routeMode) return addRoutePoint(event.lngLat);
-  // W widoku 3D kliknięcie trafia w bryłę (także jej ścianę), w 2D – w obrys
-  const layer = view3d ? BUILDING_3D_LAYER : "budynki-fill";
-  const visible = map.getLayoutProperty(layer, "visibility") !== "none";
-  const [building] = visible ? map.queryRenderedFeatures(event.point, { layers: [layer] }) : [];
-  if (building?.properties.id_budynku) showBuilding(building.properties.id_budynku, { lngLat: event.lngLat });
+  const building = buildingAt(event.point);
+  if (building) showBuilding(building, { lngLat: event.lngLat });
   else showParcelAt(event.lngLat);
 }
 
@@ -2412,7 +2600,7 @@ function clearRoute() {
 /** Włącza albo wyłącza tryb trasy; po wyłączeniu linia i znaczniki znikają, a lista zostaje zapamiętana. */
 function setRouteMode(enabled) {
   routeMode = enabled;
-  $("route-start").setAttribute("aria-pressed", String(enabled));
+  updateModeButtons();
   map.getCanvasContainer().classList.toggle("route-picking", enabled);
   if (enabled) {
     highlight();
@@ -2429,7 +2617,6 @@ function setRouteMode(enabled) {
 }
 
 function setupRoute() {
-  $("route-start").addEventListener("click", () => setRouteMode(!routeMode));
   $("drive-pause").addEventListener("click", (event) => {
     toggleDrivePause();
     // Bez fokusu na przycisku spacja nie przełączy pauzy drugi raz (klawisz jazdy i aktywacja przycisku)
@@ -2524,6 +2711,8 @@ function startDrive(result) {
   walk.drive = { path, distance: 0, heading, stop: 0, wait: 0, paused: false, finished: false };
   $("walk-bar").classList.add("driving");
   $("walk-stop").textContent = "Zakończ jazdę (Esc)";
+  // Jazda to tryb Trasa (startWalk wcisnął Spacer, zanim jazda się zaczęła)
+  updateModeButtons();
   updateDriveBar();
 }
 
@@ -2535,7 +2724,7 @@ function stepDrive(dt) {
   const turn = pressed("ArrowRight") - pressed("ArrowLeft");
   const look = angleDelta(walk.bearing - drive.heading) + turn * walkSettings.turnSpeed * dt;
   const tilt = pressed("ArrowUp") - pressed("ArrowDown");
-  walk.pitch = clamp(walk.pitch + tilt * PITCH_DEG_S * dt, WALK_PITCH.min, WALK_MAX_PITCH);
+  walk.pitch = clamp(walk.pitch + tilt * PITCH_DEG_S * dt, WALK_PITCH.min, walkMaxPitch());
   if (!drive.paused && !drive.finished) {
     if (drive.wait > 0) drive.wait -= dt;
     else {
@@ -2780,6 +2969,7 @@ function start() {
   map.on("error", (event) => console.warn("MapLibre:", event.error?.message ?? event));
   $("banner-action").addEventListener("click", startImport);
   setupSearch();
+  setupModes();
   setupWalk();
   setupRoute();
   setupSettings();

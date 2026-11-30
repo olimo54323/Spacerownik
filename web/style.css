@@ -254,22 +254,56 @@ body { display: flex; flex-direction: column; }
 /* Przełącznik widoku 3D oddzielony od przełączników warstw */
 .layers .view-3d { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
 
-/* Tryb spaceru: przycisk w okienku warstw, pasek z podpowiedzią sterowania nad mapą, kursor przy rozglądaniu */
-.layers .walk-start {
-  display: block;
-  margin-top: 6px;
+/* Tryby w górnym pasku: Mapa, Spacer i Trasa jako jedna grupa na środku między wyszukiwaniem a ustawieniami
+   (margin-left: auto tu i przy ustawieniach dzieli wolne miejsce po równo); wciśnięty przycisk bieżącego trybu */
+.bar .modes { position: relative; display: flex; margin-left: auto; }
+.modes .mode {
   font: inherit;
-  padding: 4px 12px;
+  padding: 6px 14px;
   border: 1px solid var(--muted);
-  border-radius: 4px;
+  border-radius: 0;
   background: var(--bg);
+  color: var(--ink);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.modes .mode + .mode { margin-left: -1px; }
+.modes .mode:first-of-type { border-radius: 6px 0 0 6px; }
+.modes .mode:last-of-type { border-radius: 0 6px 6px 0; }
+.modes .mode:hover:not(:disabled) { background: var(--bg-hover); }
+.modes .mode[aria-pressed="true"] { position: relative; color: var(--on-accent); background: var(--accent); border-color: var(--accent); }
+.modes .mode:disabled { opacity: 0.5; cursor: default; }
+/* Dymek startu spaceru pod przyciskiem Spacer (położenie w poziomie ustawia app.js) */
+.walk-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  min-width: 170px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+  box-shadow: 0 4px 14px var(--shadow);
+}
+.walk-menu[hidden] { display: none; }
+.walk-menu button {
+  font: inherit;
+  text-align: left;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--ink);
   cursor: pointer;
 }
-.layers .walk-start:disabled { opacity: 0.5; cursor: default; }
-/* Przyciski spaceru w jednym rzędzie (okienko warstw i panel działki) */
+.walk-menu button:hover:not(:disabled), .walk-menu button:focus-visible { background: var(--bg-hover); }
+.walk-menu button:disabled { color: var(--muted); cursor: default; }
+/* Wskazywanie miejsca startu spaceru na mapie */
+.maplibregl-canvas-container.walk-picking .maplibregl-canvas { cursor: crosshair; }
+/* Przyciski spaceru w jednym rzędzie w panelu działki i budynku */
 .walk-buttons { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
-.layers .walk-buttons .walk-start { margin-top: 0; }
-.layers .walk-start[aria-pressed="true"] { color: var(--on-accent); background: var(--accent); border-color: var(--accent); }
 
 /* Trasa samochodowa: kursor wskazywania punktu, lista punktów w panelu, przyciski, znaczniki na mapie */
 .maplibregl-canvas-container.route-picking .maplibregl-canvas { cursor: crosshair; }
@@ -480,6 +514,8 @@ body.hide-research .warning.research { display: none; }
 /* Wąski ekran: panel pod mapą */
 @media (max-width: 760px) {
   .bar h1 { display: none; }
+  .bar { gap: 8px; padding: 0 8px; }
+  .modes .mode { padding: 6px 10px; }
   .map { inset: 0 0 45% 0; }
   .panel { top: 55%; width: 100%; border-left: 0; border-top: 1px solid var(--line); }
   .layers { bottom: calc(45% + 28px); }

@@ -472,6 +472,91 @@ def test_walk_mode_restores_map_and_keeps_camera_below_horizontal():
         assert setter in script, setter
 
 
+def test_mode_buttons_in_bar_and_walk_menu_with_three_starts():
+    index = (WEB / "index.html").read_text(encoding="utf-8")
+    script = (WEB / "app.js").read_text(encoding="utf-8")
+
+    # Tryby na środku paska między wyszukiwaniem a ustawieniami, nieaktywne do wczytania mapy
+    bar = re.search(r'<header class="bar">(.*?)</header>', index, flags=re.DOTALL).group(1)
+    buttons = re.findall(r'<button id="([\w-]+)" class="mode"', bar)
+    assert buttons == ["mode-map", "walk-start", "route-start"]
+    assert bar.index('id="search-open"') < bar.index('class="modes"') < bar.index('id="settings-open"')
+    modes = re.search(r"^const MODE_BUTTONS = \[(.*?)\];", script, flags=re.MULTILINE).group(1)
+    assert re.findall(r'"([\w-]+)"', modes) == buttons
+    assert "for (const id of MODE_BUTTONS) $(id).disabled = false;" in script
+    # Przyciski trybów nie zostały w okienku warstw
+    layers = re.search(r'<section class="layers"(.*?)</section>', index, flags=re.DOTALL).group(1)
+    assert not any(f'id="{button}"' in layers for button in buttons) and 'id="walk-resume"' not in layers
+    # Dymek Spacer: ostatnie miejsce, wskazanie na mapie, środek widoku – każda opcja obsłużona
+    menu = re.search(r'<div id="walk-menu"(.*?)</div>', index, flags=re.DOTALL).group(1)
+    options = re.findall(r'<button id="([\w-]+)" type="button" role="menuitem">', menu)
+    assert options == ["walk-resume", "walk-pick", "walk-center"]
+    for option in options:
+        assert f'$("{option}").addEventListener("click"' in script, option
+    assert '$("walk-resume").disabled = !storedWalkPlace();' in script
+    # Wskazanie: następne kliknięcie mapy zaczyna spacer (przed trybem trasy), Esc przerywa
+    assert "if (walkPicking) return walkFromPoint(event);" in script
+    assert script.index("if (walkPicking) return") < script.index("if (routeMode) return addRoutePoint")
+    assert "else if (walkPicking) setWalkPicking(false);" in script
+    # Kliknięty budynek: spacer przed nim od strony kliknięcia (jak od punktu adresowego)
+    assert "walkBeforeBuilding(building.geometry, event.lngLat)" in script
+    # Stan przycisków przy każdej zmianie trybu: spacer, jego koniec, tryb trasy, jazda
+    for function in ("startWalk", "stopWalk", "setRouteMode", "startDrive"):
+        body = re.search(rf"function {function}\(.*?\) \{{(.*?)\n\}}", script, flags=re.DOTALL).group(1)
+        assert "updateModeButtons();" in body, function
+
+
+def test_basemap_switch_hides_osm_on_map_and_minimap_over_theme_background():
+    index = (WEB / "index.html").read_text(encoding="utf-8")
+    script = (WEB / "app.js").read_text(encoding="utf-8")
+
+    layers = re.search(r'<section class="layers"(.*?)</section>', index, flags=re.DOTALL).group(1)
+    assert re.findall(r'data-layer="(\w+)"', layers)[0] == "podklad"
+    assert 'const BASEMAP_KEY = "spacerownik.basemap";' in script
+    assert 'localStorage.setItem(BASEMAP_KEY, on ? "1" : "0");' in script
+    # Podkład na mapie i mini-mapie z widocznością ze stanu, nad tłem w kolorze motywu
+    background = '{ id: "tlo", type: "background", paint: { "background-color": BACKGROUND_COLOR[themeName()] } }'
+    basemap = '{ id: "osm", type: "raster", source: "osm", layout: basemapLayout(), paint: BASEMAP_PAINT[themeName()] }'
+    assert script.count(f"{background},\n        {basemap},") == 2
+    assert 'target?.setLayoutProperty("osm", "visibility", basemapLayout().visibility)' in script
+    assert 'target.setPaintProperty("tlo", "background-color", BACKGROUND_COLOR[theme]);' in script
+    colors = re.search(r"^const BACKGROUND_COLOR = \{(.*?)\};", script, flags=re.MULTILINE).group(1)
+    assert set(re.findall(r"(\w+): \"#[0-9a-f]{6}\"", colors)) == {"light", "dark"}
+
+
+def test_economy_graphics_setting_defaults_to_full_and_limits_rendering():
+    index = (WEB / "index.html").read_text(encoding="utf-8")
+    script = (WEB / "app.js").read_text(encoding="utf-8")
+
+    def constant(name: str) -> float:
+        return float(re.search(rf"^const {name} = ([\d.]+);", script, flags=re.MULTILINE).group(1))
+
+    graphics = re.findall(r'"(\w+)"', re.search(r"^const GRAPHICS = \[(.*?)\];", script, flags=re.MULTILINE).group(1))
+    assert graphics == ["full", "economy"]
+    assert re.search(r'^const GENERAL_SETTINGS = \{[^}]*graphics: "full"', script, flags=re.MULTILINE)
+    general_tab = re.search(r'<section data-panel="ogolne"(.*?)</section>', index, flags=re.DOTALL).group(1)
+    assert re.findall(r'name="graphics" value="(\w+)"', general_tab) == graphics
+    # Opis w zakładce Ogólne zgodny ze stałymi
+    max_pitch = constant("ECONOMY_MAX_PITCH")
+    assert f"górny kąt wzroku {max_pitch:.0f}°" in general_tab
+    assert f"od zoomu {constant('ECONOMY_BUILDING_3D_MIN_ZOOM'):.0f}" in general_tab
+    # Niższy kąt wzroku nadal od dolnego kąta i od kąta startu do górnego; spacer najwyżej ok. 30 klatek/s
+    low = int(re.search(r"const WALK_PITCH = \{ min: (\d+), start: \d+ \};", script).group(1))
+    assert low < max_pitch < constant("WALK_MAX_PITCH")
+    assert 1000 / 34 <= constant("ECONOMY_FRAME_MS") <= 1000 / 30
+    assert constant("ECONOMY_PIXEL_RATIO") == 1 and constant("ECONOMY_TILE_CACHE_ZOOM_LEVELS") >= 1
+    # Pochylenie w spacerze i jeździe ograniczone kątem zależnym od grafiki, a nie stałą
+    assert "WALK_PITCH.min, WALK_MAX_PITCH" not in script and "WALK_PITCH.min, walkMaxPitch()" in script
+    assert '$("walk-max-pitch").textContent' in script and 'id="walk-max-pitch"' in index
+    # Opcje konstruktora mapy i mini-mapy, zmiana w trakcie na obu mapach i zoom brył 3D
+    assert script.count("...graphicsMapOptions(),") == 2
+    assert "target?.setPixelRatio(economy ? ECONOMY_PIXEL_RATIO : null)" in script
+    assert "map.setLayerZoomRange(BUILDING_3D_LAYER, economy ? ECONOMY_BUILDING_3D_MIN_ZOOM : 0" in script
+    step = re.search(r"function stepWalk\(now\) \{(.*?)\n\}", script, flags=re.DOTALL).group(1)
+    assert "economyGraphics() && now - walk.last < ECONOMY_FRAME_MS" in step
+    assert 'if (name === "graphics") applyGraphics();' in script
+
+
 def test_tile_addresses_carry_tile_version_against_stale_browser_cache():
     script = (WEB / "app.js").read_text(encoding="utf-8")
 
@@ -575,7 +660,7 @@ def test_route_panel_matches_route_api_and_draws_route_layer():
     assert set(re.findall(r"\b(?:result|routeResult)\.(\w+)", section)) <= set(RouteResponse.model_fields)
     assert set(re.findall(r"\bleg\.(\w+)", section)) <= set(LegResponse.model_fields)
     # Linia trasy na źródle GeoJSON w kolorze z ustawień; lista zapamiętana w przeglądarce
-    assert 'trasa: { type: "geojson", data: EMPTY_COLLECTION }' in script
+    assert 'trasa: { type: "geojson", data: EMPTY_COLLECTION, attribution: OSM_SOURCE.attribution }' in script
     assert 'id: "trasa-line"' in script and 'map.setPaintProperty("trasa-line", "line-color", colors.route)' in script
     assert 'const ROUTE_KEY = "spacerownik.route";' in script
     # Kliknięcie mapy i wynik wyszukiwania w trybie trasy dodają punkt

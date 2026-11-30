@@ -15,6 +15,19 @@
     <button id="search-open" class="search-open" type="button" aria-controls="search-dialog" aria-expanded="false">
       Szukaj
     </button>
+    <!-- Tryby na środku paska (aktywne po wczytaniu mapy): Mapa, Spacer z dymkiem wyboru miejsca startu i Trasa
+         (kliknięcia mapy dodają punkty trasy, panel pokazuje listę i wynik; jazda trasą zaczyna się w panelu) -->
+    <div class="modes" role="group" aria-label="Tryb">
+      <button id="mode-map" class="mode" type="button" aria-pressed="true" disabled>Mapa</button>
+      <button id="walk-start" class="mode" type="button" aria-pressed="false" aria-haspopup="menu"
+              aria-expanded="false" aria-controls="walk-menu" disabled>Spacer <span aria-hidden="true">▾</span></button>
+      <button id="route-start" class="mode" type="button" aria-pressed="false" disabled>Trasa</button>
+      <div id="walk-menu" class="walk-menu" role="menu" aria-label="Start spaceru" hidden>
+        <button id="walk-resume" type="button" role="menuitem">Ostatnie miejsce</button>
+        <button id="walk-pick" type="button" role="menuitem">Wskaż na mapie</button>
+        <button id="walk-center" type="button" role="menuitem">Środek widoku</button>
+      </div>
+    </div>
     <!-- Ustawienia po prawej stronie paska; okno z zakładkami niżej -->
     <button id="settings-open" class="search-open settings-open" type="button" aria-controls="settings"
             title="Ustawienia">⚙ Ustawienia</button>
@@ -41,9 +54,18 @@
         <label><input type="radio" name="theme" value="light"> jasny</label>
         <label><input type="radio" name="theme" value="dark"> ciemny</label>
       </fieldset>
+      <fieldset class="theme-choice">
+        <legend>Grafika</legend>
+        <label><input type="radio" name="graphics" value="full"> pełna</label>
+        <label><input type="radio" name="graphics" value="economy"> oszczędna (słabsze komputery)</label>
+        <p class="muted">Oszczędna: mniejsza ostrość na ekranach o dużej gęstości pikseli, spacer i jazda do
+          30 klatek/s, górny kąt wzroku 80°, bryły budynków od zoomu 15. Mniejsza pamięć kafelków działa po
+          odświeżeniu strony.</p>
+      </fieldset>
     </section>
     <section data-panel="ruch" role="tabpanel" hidden>
-      <p class="muted">Spacer: kamera na wysokości oczu (1,7 m), górny kąt wzroku 89°.</p>
+      <p class="muted">Spacer: kamera na wysokości oczu (1,7 m), górny kąt wzroku
+        <span id="walk-max-pitch">89°</span>.</p>
       <div id="settings-walk" class="settings-group"></div>
       <label class="switch">
         <input type="checkbox" id="setting-showMinimap">
@@ -141,6 +163,8 @@
 
     <section class="layers" aria-label="Warstwy mapy">
       <h2>Warstwy</h2>
+      <!-- Podkład OSM: stan zapamiętany w przeglądarce, wyłączenie obejmuje też mini-mapę -->
+      <label><input type="checkbox" data-layer="podklad" checked> Podkład OSM</label>
       <label><input type="checkbox" data-layer="strefy" checked> Strefy planu ogólnego</label>
       <label><input type="checkbox" data-layer="regulacje" checked> Regulacje</label>
       <label><input type="checkbox" data-layer="dzialki" checked> Działki</label>
@@ -150,13 +174,6 @@
       <label><input type="checkbox" id="envelope-3d"> Bryła dopuszczalnej zabudowy</label>
       <label><input type="checkbox" id="height-excess"> Przekroczenia wysokości</label>
       <ul id="height-legend" class="legend" hidden></ul>
-      <!-- Spacer ze środka widoku mapy albo z zapamiętanego miejsca; aktywne po wczytaniu mapy -->
-      <div class="walk-buttons">
-        <button id="walk-start" class="walk-start" type="button" disabled>Spacer</button>
-        <button id="walk-resume" class="walk-start" type="button" disabled>Wróć do spaceru</button>
-        <!-- Trasa samochodowa przez przystanki: kliknięcia mapy dodają punkty, panel pokazuje listę i wynik -->
-        <button id="route-start" class="walk-start" type="button" aria-pressed="false" disabled>Trasa</button>
-      </div>
       <details>
         <summary>Legenda stref</summary>
         <ul id="legend" class="legend"></ul>

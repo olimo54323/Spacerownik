@@ -324,7 +324,8 @@ wszystko do wartości domyślnych.
 | `spacerownik.settingsTab` | ostatnia zakładka okna ustawień |
 | `spacerownik.walkSettings` | ustawienia ruchu: spaceru `walkSpeed`, `runSpeed`, `mouseSensitivity`, `turnSpeed` i jazdy trasą `driveSpeed`, `stopPause` |
 | `spacerownik.route` | punkty trasy (`points`: `lng`, `lat`, `label`) i opcje `zakonczenie`, `metryka`, `optymalizuj` |
-| `spacerownik.generalSettings` | przełączniki `showResearchInfo`, `showMinimap`, `walkCollision` i motyw `theme` (`system`, `light`, `dark`) |
+| `spacerownik.generalSettings` | przełączniki `showResearchInfo`, `showMinimap`, `walkCollision`, motyw `theme` (`system`, `light`, `dark`) i grafika `graphics` (`full`, `economy`) |
+| `spacerownik.basemap` | podkład OSM: `"0"` – wyłączony, brak albo `"1"` – włączony |
 | `spacerownik.colorSettings` | kolorystyka: kolory `#rrggbb` i krycie 0–1 według `COLOR_SETTINGS` |
 | `spacerownik.walkPlace` | miejsce ostatniego spaceru: `lng`, `lat`, `bearing`, `pitch` |
 | `spacerownik.minimap` | przybliżenie i skala mini-mapy: `zoom`, `width`, `height` (1–2 rozmiarów podstawowych) |

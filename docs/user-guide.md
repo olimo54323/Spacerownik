@@ -28,13 +28,23 @@ Ekran składa się z:
 
 | Część | Zawartość |
 |---|---|
-| pasek górny | nazwa aplikacji, przycisk **Szukaj** i po prawej **⚙ Ustawienia** (rozdział 9) |
+| pasek górny | nazwa aplikacji, przycisk **Szukaj**, na środku przyciski trybów **Mapa**, **Spacer ▾** i **Trasa**, po prawej **⚙ Ustawienia** (rozdział 9) |
 | baner (pod paskiem) | stan danych: pusta baza z przyciskiem **Zasil bazę**, postęp zasilenia albo ostrzeżenie o danych badawczych |
 | mapa | podkład OpenStreetMap, warstwy Spacerownika, przyciski powiększenia i kompas (lewy górny róg) oraz skala (prawy dolny róg) |
 | panel po prawej | dane wskazanego obiektu; na początku podpowiedź „Kliknij działkę lub budynek na mapie albo wyszukaj adres.” |
-| okienko **Warstwy** | przełączniki warstw, przełączniki **Widok 3D budynków**, **Bryła dopuszczalnej zabudowy** i **Przekroczenia wysokości**, legendy oraz przyciski **Spacer** i **Wróć do spaceru** |
+| okienko **Warstwy** | przełączniki podkładu i warstw, przełączniki **Widok 3D budynków**, **Bryła dopuszczalnej zabudowy** i **Przekroczenia wysokości** oraz legendy |
 
 Na telefonie panel i okienko warstw układają się pod mapą.
+
+**Tryby.** Przyciski na środku paska przełączają tryb pracy; wciśnięty jest przycisk bieżącego trybu:
+
+| Przycisk | Tryb |
+|---|---|
+| **Mapa** | przeglądanie mapy: kliknięcie otwiera działkę albo budynek; kończy spacer, jazdę i tryb trasy |
+| **Spacer ▾** | otwiera dymek z wyborem miejsca startu spaceru (rozdział 2.4) |
+| **Trasa** | edytor trasy samochodowej (rozdział 2.5); jazda trasą też należy do tego trybu |
+
+Przyciski są aktywne po wczytaniu mapy.
 
 ## 2. Mapa i warstwy
 
@@ -50,7 +60,10 @@ Warstwy pojawiają się od określonego powiększenia, żeby przy widoku całego
 | Działki | szare granice | 14 (osiedle) |
 | Budynki | brązowe obrysy | 14 |
 
-W okienku **Warstwy** każdą warstwę można ukryć odznaczeniem pola. **Legenda stref** (rozwijana) podaje symbole
+W okienku **Warstwy** każdą warstwę można ukryć odznaczeniem pola. Pierwsze pole, **Podkład OSM**, ukrywa podkład
+OpenStreetMap na mapie i na mini-mapie spaceru: zamiast niego widać jednolite tło w kolorze motywu, a przeglądarka
+nie pobiera kafelków podkładu (mniej danych i pracy dla karty graficznej). Stan podkładu przeglądarka zapamiętuje.
+**Legenda stref** (rozwijana) podaje symbole
 stref z nazwami i kolorami, np. `SU – Strefa usługowa`, `SW – Strefa wielofunkcyjna z zabudową mieszkaniową
 wielorodzinną`.
 
@@ -123,13 +136,25 @@ zablokowany.
 
 **Rozpoczęcie spaceru:**
 
+Przycisk **Spacer ▾** w górnym pasku otwiera dymek z trzema opcjami (strzałki w górę i w dół przechodzą między
+opcjami, `Esc` albo kliknięcie obok zamyka dymek):
+
+| Opcja | Miejsce startu |
+|---|---|
+| **Ostatnie miejsce** | miejsce, kierunek i pochylenie wzroku z ostatniego spaceru (wyszarzona, gdy przeglądarka nie ma zapisanego spaceru) |
+| **Wskaż na mapie** | kursor zmienia się w krzyżyk, a następne kliknięcie mapy zaczyna spacer w tym miejscu; kliknięcie w budynek – 5 m przed nim, od strony kliknięcia, z widokiem na budynek; `Esc` przerywa wskazywanie |
+| **Środek widoku** | środek mapy, w kierunku, w którym obrócona jest mapa |
+
+Spacer można też zacząć z paneli:
+
 | Przycisk | Gdzie | Miejsce startu |
 |---|---|---|
-| **Spacer** | okienko **Warstwy** | środek mapy, w kierunku, w którym obrócona jest mapa |
 | **Spacer przed budynkiem** | panel budynku | 5 m przed obrysem budynku, od strony, z której patrzy mapa, z widokiem na budynek |
 | **Spacer przed budynkiem** | panel działki wybranej po adresie | 5 m przed budynkiem pod adresem, od strony punktu adresowego (zwykle od ulicy), z widokiem na budynek |
 | **Spacer stąd** | panel działki | środek działki |
-| **Wróć do spaceru** | okienko **Warstwy** | miejsce, kierunek i pochylenie wzroku z ostatniego spaceru (aktywny, gdy przeglądarka ma zapisany spacer) |
+
+W czasie spaceru wciśnięty jest przycisk **Spacer**; spacer kończy przycisk **Mapa**, `Esc` albo przycisk na pasku
+spaceru.
 
 **Sterowanie:**
 
@@ -176,8 +201,9 @@ Trasa prowadzi samochodem ze startu przez przystanki po drogach OpenStreetMap z 
 jednokierunkowe, ronda) i zakazami skrętu. Kolejność przystanków aplikacja może ułożyć sama, tak żeby trasa była
 najszybsza albo najkrótsza. Wymaga sieci drogowej w bazie (import dróg OSM – [Import danych](import.md)).
 
-Przycisk **Trasa** w okienku **Warstwy** włącza tryb trasy (przycisk jest wtedy wciśnięty, a kursor nad mapą zmienia
-się w krzyżyk) i otwiera w panelu edytor trasy. Ponowne kliknięcie albo **Zamknij** w panelu wyłącza tryb.
+Przycisk **Trasa** w górnym pasku włącza tryb trasy (przycisk jest wtedy wciśnięty, a kursor nad mapą zmienia
+się w krzyżyk) i otwiera w panelu edytor trasy. Przycisk **Mapa** albo **Zamknij** w panelu wyłącza tryb; linia
+trasy znika, a lista punktów zostaje zapamiętana.
 
 **Punkty trasy:**
 
@@ -427,6 +453,7 @@ przeglądarce na tym komputerze); okno pamięta też ostatnio otwartą zakładk�
 |---|---|---|---|
 | **Ogólne** | Pokazuj informację, że plan ogólny to dane badawcze (baner i ramki w panelach) | włączone | – |
 | **Ogólne** | Motyw | według systemu | według systemu, jasny, ciemny |
+| **Ogólne** | Grafika | pełna | pełna, oszczędna |
 | **Ruch** | Prędkość chodu | 10 m/s | 1–50 m/s |
 | **Ruch** | Prędkość z Shift | 30 m/s | 2–100 m/s |
 | **Ruch** | Czułość myszy (skala jak w grach) | 20 | 5–100 |
@@ -440,8 +467,19 @@ przeglądarce na tym komputerze); okno pamięta też ostatnio otwartą zakładk�
 
 Wartości ruchu i krycia ustawia się suwakiem albo wpisuje w pole obok; wartość spoza zakresu jest przycinana do
 najbliższej granicy. **Przywróć domyślne** w zakładkach **Ruch** i **Kolorystyka** przywraca wartości domyślne tej
-zakładki. Górny kąt wzroku w spacerze (89°) jest stały: przy większym MapLibre nie potrafi poprawnie narysować
-widoku.
+zakładki. Górny kąt wzroku w spacerze (89°, w grafice oszczędnej 80°) nie jest ustawieniem: przy większym MapLibre
+nie potrafi poprawnie narysować widoku.
+
+**Grafika:** **oszczędna** jest dla słabszych komputerów, gdy mapa, spacer albo jazda się zacinają:
+
+- mapa i mini-mapa rysowane z gęstością 1 piksel na piksel ekranu – na ekranach o dużej gęstości (laptopy,
+  monitory 4K ze skalowaniem) obraz jest mniej ostry, ale karta graficzna rysuje kilka razy mniej pikseli;
+- spacer i jazda do 30 klatek na sekundę (prędkość ruchu się nie zmienia);
+- górny kąt wzroku w spacerze i jeździe 80° zamiast 89° – mniej kafelków przy horyzoncie;
+- bryły budynków w widoku 3D od poziomu 15 zamiast 14 (przy poziomie 14 budynków w widoku 3D nie widać);
+- przeglądarka trzyma mniej kafelków spoza widoku – to działa dopiero po odświeżeniu strony, reszta od razu.
+
+Dodatkowo można wyłączyć podkład OpenStreetMap (rozdział 2) i mini-mapę spaceru (zakładka **Ruch**).
 
 **Motyw:** **ciemny** zmienia tło paneli, okien i przycisków mapy na ciemne oraz przyciemnia podkład OpenStreetMap
 (granice działek są wtedy jaśniejsze); **według systemu** idzie za ustawieniem motywu w systemie, także gdy zmieni
