@@ -167,6 +167,47 @@ def test_color_settings_tab_is_stored_and_applied_to_map_and_minimap():
     assert 'minimap?.setPaintProperty("budynki-fill", "fill-color", colors.building)' in apply
 
 
+def test_theme_setting_follows_system_and_darkens_basemap():
+    index = (WEB / "index.html").read_text(encoding="utf-8")
+    script = (WEB / "app.js").read_text(encoding="utf-8")
+
+    themes = re.findall(r'"(\w+)"', re.search(r"^const THEMES = \[(.*?)\];", script, flags=re.MULTILINE).group(1))
+    assert themes == ["system", "light", "dark"]
+    assert re.search(r'^const GENERAL_SETTINGS = \{[^}]*theme: "system"', script, flags=re.MULTILINE)
+    # Wybór motywu w zakładce Ogólne: jedna opcja na motyw
+    general_tab = re.search(r'<section data-panel="ogolne"(.*?)</section>', index, flags=re.DOTALL).group(1)
+    assert re.findall(r'name="theme" value="(\w+)"', general_tab) == themes
+    # Motyw systemu z prefers-color-scheme, także po zmianie w trakcie; ciemny przez klasę dark na body
+    assert 'window.matchMedia("(prefers-color-scheme: dark)")' in script
+    assert 'DARK_SCHEME.addEventListener("change"' in script
+    assert 'document.body.classList.toggle("dark", theme === "dark")' in script
+    # Podkład i granice działek według motywu na mapie i mini-mapie (styl przy tworzeniu i zmiana w trakcie)
+    assert script.count("paint: BASEMAP_PAINT[themeName()]") == 2
+    assert script.count('"line-color": PARCEL_LINE_COLOR[themeName()]') == 2
+    assert "for (const target of [map, minimap])" in script
+    paints = re.search(r"^const BASEMAP_PAINT = \{(.*?)^\};", script, flags=re.DOTALL | re.MULTILINE).group(1)
+    light, dark = (dict(re.findall(r'"([\w-]+)": (-?[\d.]+)', line)) for line in paints.strip().splitlines())
+    assert light.keys() == dark.keys()
+    assert float(dark["raster-brightness-max"]) < float(light["raster-brightness-max"])
+
+
+def test_interface_colors_come_from_css_variables_with_dark_values():
+    style = (WEB / "style.css").read_text(encoding="utf-8")
+    blocks = {
+        name: re.search(rf"^{re.escape(name)} \{{(.*?)^\}}", style, flags=re.DOTALL | re.MULTILINE).group(1)
+        for name in (":root", "body.dark")
+    }
+    variables = {name: set(re.findall(r"(--[\w-]+):", block)) for name, block in blocks.items()}
+    rest = style.replace(blocks[":root"], "").replace(blocks["body.dark"], "")
+
+    # Poza blokami zmiennych nie ma kolorów wpisanych na sztywno – ciemny motyw podmienia tylko zmienne
+    assert not re.findall(r"#[0-9a-fA-F]{3,6}\b|rgba?\(", rest)
+    # Każda zmienna koloru jasnego motywu ma wartość ciemną (poza rozmiarami i kolorami wspólnymi)
+    shared = {"--bar-height", "--panel-width", "--accent", "--on-accent"}
+    assert variables[":root"] - shared == variables["body.dark"]
+    assert "color-scheme: dark;" in blocks["body.dark"]
+
+
 def test_3d_building_layer_reads_attributes_present_in_building_tiles():
     script = (WEB / "app.js").read_text(encoding="utf-8")
     # Nazwa atrybutu to alias (… AS wysokosc) albo nazwa kolumny (t.rodzaj)

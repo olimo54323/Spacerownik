@@ -83,8 +83,17 @@ const WALK_SETTINGS = {
 const WALK_SETTINGS_KEY = "spacerownik.walkSettings";
 // Ustawienia ogólne (zakładka Ogólne) i ostatnio otwarta zakładka okna ustawień
 // showMinimap i walkCollision są w zakładce Ruch, ale jako przełączniki (wartości logiczne) zapisują się
-// z ustawieniami ogólnymi
-const GENERAL_SETTINGS = { showResearchInfo: true, showMinimap: true, walkCollision: true };
+// z ustawieniami ogólnymi; theme to motyw interfejsu z listy THEMES ("system" – według ustawień systemu)
+const THEMES = ["system", "light", "dark"];
+const GENERAL_SETTINGS = { showResearchInfo: true, showMinimap: true, walkCollision: true, theme: "system" };
+// Ciemny motyw: podkład OSM przyciemniony i odbarwiony (ten sam podkład, bez innego dostawcy kafelków), granice
+// działek rozjaśnione, żeby były widoczne na ciemnym tle; kolory budynków są w Kolorystyce
+const BASEMAP_PAINT = {
+  light: { "raster-saturation": -0.6, "raster-brightness-max": 1, "raster-contrast": 0 },
+  dark: { "raster-saturation": -0.8, "raster-brightness-max": 0.55, "raster-contrast": 0.1 },
+};
+const PARCEL_LINE_COLOR = { light: "#4a4a4a", dark: "#b8c0c8" };
+const DARK_SCHEME = window.matchMedia("(prefers-color-scheme: dark)");
 const GENERAL_SETTINGS_KEY = "spacerownik.generalSettings";
 const SETTINGS_TAB_KEY = "spacerownik.settingsTab";
 const PITCH_DEG_S = 30;
@@ -342,7 +351,7 @@ function createMap() {
         bryla: { type: "geojson", data: EMPTY_COLLECTION },
       },
       layers: [
-        { id: "osm", type: "raster", source: "osm", paint: { "raster-saturation": -0.6 } },
+        { id: "osm", type: "raster", source: "osm", paint: BASEMAP_PAINT[themeName()] },
         {
           id: "strefy-fill",
           type: "fill",
@@ -369,7 +378,10 @@ function createMap() {
           type: "line",
           source: "dzialki",
           "source-layer": "dzialki",
-          paint: { "line-color": "#4a4a4a", "line-width": ["interpolate", ["linear"], ["zoom"], 14, 0.3, 18, 1.2] },
+          paint: {
+            "line-color": PARCEL_LINE_COLOR[themeName()],
+            "line-width": ["interpolate", ["linear"], ["zoom"], 14, 0.3, 18, 1.2],
+          },
         },
         {
           id: "budynki-fill",
@@ -600,15 +612,35 @@ function setWalkSetting(name, value) {
   localStorage.setItem(WALK_SETTINGS_KEY, JSON.stringify(walkSettings));
 }
 
-/** Ustawienia ogólne z przeglądarki; brak wartości albo zła wartość – domyślna. */
+/** Ustawienia ogólne z przeglądarki; brak wartości albo zła wartość (inny typ, motyw spoza THEMES) – domyślna. */
 function loadGeneralSettings() {
   const stored = storedObject(GENERAL_SETTINGS_KEY);
+  const valid = (name, value) =>
+    name === "theme" ? THEMES.includes(value) : typeof value === typeof GENERAL_SETTINGS[name];
   return Object.fromEntries(
-    Object.entries(GENERAL_SETTINGS).map(([name, value]) => [name, typeof stored[name] === "boolean" ? stored[name] : value]),
+    Object.entries(GENERAL_SETTINGS).map(([name, value]) => [name, valid(name, stored[name]) ? stored[name] : value]),
   );
 }
 
 let generalSettings = loadGeneralSettings();
+
+/** Motyw w użyciu: "dark" albo "light"; przy "system" według ustawień systemu (prefers-color-scheme). */
+function themeName() {
+  const { theme } = generalSettings;
+  return theme === "dark" || (theme === "system" && DARK_SCHEME.matches) ? "dark" : "light";
+}
+
+/** Motyw: klasa dark na body (zmienne CSS) oraz podkład i granice działek na mapie i mini-mapie. */
+function applyTheme() {
+  const theme = themeName();
+  document.body.classList.toggle("dark", theme === "dark");
+  // Przed wczytaniem stylu mapy warstw jeszcze nie ma – dostaną motyw ze stylu w createMap i createMinimap
+  for (const target of [map, minimap]) {
+    if (!target?.getLayer("osm")) continue;
+    for (const [name, value] of Object.entries(BASEMAP_PAINT[theme])) target.setPaintProperty("osm", name, value);
+    target.setPaintProperty("dzialki-line", "line-color", PARCEL_LINE_COLOR[theme]);
+  }
+}
 
 /** Kolorystyka z przeglądarki: kolor w formacie #rrggbb, krycie przycięte do 0–1; zła albo brak wartości – domyślna. */
 function loadColorSettings() {
@@ -648,6 +680,7 @@ function setColorSetting(name, value) {
 /** Stosuje ustawienia ogólne: informację o danych badawczych (baner i ramki w panelach) ukrywa klasa na body. */
 function applyGeneralSettings() {
   document.body.classList.toggle("hide-research", !generalSettings.showResearchInfo);
+  applyTheme();
 }
 
 function setGeneralSetting(name, value) {
@@ -727,13 +760,13 @@ function createMinimap() {
       // Te same źródła co główna mapa (adresy z TILE_VERSION), więc przeglądarka pobiera kafelki raz
       sources: { osm: OSM_SOURCE, dzialki: tileSource("dzialki"), budynki: tileSource("budynki") },
       layers: [
-        { id: "osm", type: "raster", source: "osm", paint: { "raster-saturation": -0.6 } },
+        { id: "osm", type: "raster", source: "osm", paint: BASEMAP_PAINT[themeName()] },
         {
           id: "dzialki-line",
           type: "line",
           source: "dzialki",
           "source-layer": "dzialki",
-          paint: { "line-color": "#4a4a4a", "line-width": 0.6 },
+          paint: { "line-color": PARCEL_LINE_COLOR[themeName()], "line-width": 0.6 },
         },
         {
           id: "budynki-fill",
@@ -1232,6 +1265,14 @@ function setupSettings() {
   const research = $("setting-showResearchInfo");
   research.checked = generalSettings.showResearchInfo;
   research.addEventListener("change", () => setGeneralSetting("showResearchInfo", research.checked));
+  for (const radio of dialog.querySelectorAll('input[name="theme"]')) {
+    radio.checked = radio.value === generalSettings.theme;
+    radio.addEventListener("change", () => setGeneralSetting("theme", radio.value));
+  }
+  // Motyw „według systemu” idzie za zmianą motywu systemu bez odświeżania strony
+  DARK_SCHEME.addEventListener("change", () => {
+    if (generalSettings.theme === "system") applyTheme();
+  });
   const minimapSwitch = $("setting-showMinimap");
   minimapSwitch.checked = generalSettings.showMinimap;
   minimapSwitch.addEventListener("change", () => setGeneralSetting("showMinimap", minimapSwitch.checked));
