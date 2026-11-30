@@ -16,6 +16,7 @@ const API = {
   importInitial: "/api/import/initial",
   importStatus: "/api/import/status",
   importFile: "/api/import/file",
+  route: "/api/route",
   tiles: "/api/tiles",
 };
 
@@ -71,6 +72,7 @@ const COLOR_SETTINGS = {
   selected: { label: "Wybrany obiekt", type: "color", value: "#d1495b" },
   envelope: { label: "Bryła dopuszczalnej zabudowy", type: "color", value: "#2f7dd1" },
   envelopeOpacity: { label: "Bryła dopuszczalnej zabudowy – krycie", type: "opacity", value: 0.25 },
+  route: { label: "Trasa samochodowa", type: "color", value: "#1f6feb" },
 };
 const COLOR_SETTINGS_KEY = "spacerownik.colorSettings";
 const HEX_COLOR = /^#[0-9a-f]{6}$/i;
@@ -366,6 +368,7 @@ function createMap() {
         budynki: tileSource("budynki"),
         wybor: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
         bryla: { type: "geojson", data: EMPTY_COLLECTION },
+        trasa: { type: "geojson", data: EMPTY_COLLECTION },
       },
       layers: [
         { id: "osm", type: "raster", source: "osm", paint: BASEMAP_PAINT[themeName()] },
@@ -460,6 +463,21 @@ function createMap() {
           type: "line",
           source: "wybor",
           paint: { "line-color": colors.selected, "line-width": 3 },
+        },
+        // Trasa samochodowa: biała obwódka pod linią, żeby była widoczna na każdym podkładzie i strefie
+        {
+          id: "trasa-casing",
+          type: "line",
+          source: "trasa",
+          layout: { "line-join": "round", "line-cap": "round" },
+          paint: { "line-color": "#ffffff", "line-width": 8 },
+        },
+        {
+          id: "trasa-line",
+          type: "line",
+          source: "trasa",
+          layout: { "line-join": "round", "line-cap": "round" },
+          paint: { "line-color": colors.route, "line-width": 5 },
         },
       ],
     },
@@ -584,6 +602,8 @@ function setupLayerToggles() {
   // Spacer zmienia warstwy, więc dopiero po wczytaniu stylu mapy
   $("walk-start").disabled = false;
   $("walk-resume").disabled = !storedWalkPlace();
+  // Trasa rysuje na źródle mapy, więc też dopiero po wczytaniu stylu
+  $("route-start").disabled = false;
   $("legend").replaceChildren(
     ...Object.entries(ZONES).map(([symbol, [name, color]]) =>
       el("li", {}, el("span", { class: "swatch", style: `background:${color}` }), `${symbol} – ${name}`),
@@ -683,6 +703,7 @@ function applyColors() {
   map.setPaintProperty("bryla-line", "line-color", colors.envelope);
   map.setPaintProperty("wybor-fill", "fill-color", colors.selected);
   map.setPaintProperty("wybor-line", "line-color", colors.selected);
+  map.setPaintProperty("trasa-line", "line-color", colors.route);
   // Kolory budynków 2D i 3D oraz legenda
   applyBuildingView();
   minimap?.setPaintProperty("budynki-fill", "fill-color", colors.building);
@@ -1644,6 +1665,7 @@ function showRegulation(id, { fit = false, parcelId, address } = {}) {
 
 
 function onMapClick(event) {
+  if (routeMode) return addRoutePoint(event.lngLat);
   // W widoku 3D kliknięcie trafia w bryłę (także jej ścianę), w 2D – w obrys
   const layer = view3d ? BUILDING_3D_LAYER : "budynki-fill";
   const visible = map.getLayoutProperty(layer, "visibility") !== "none";
@@ -1670,6 +1692,12 @@ function resultLabel(result) {
 }
 
 function chooseResult(result) {
+  if (routeMode) {
+    // Tryb trasy: wynik wyszukiwania to kolejny punkt trasy z etykietą adresu
+    map.flyTo({ center: [result.lon, result.lat], zoom: Math.max(map.getZoom(), 15) });
+    addRoutePoint({ lng: result.lon, lat: result.lat }, resultLabel(result));
+    return;
+  }
   if (result.kind === "strefa" || result.kind === "regulacja") {
     // Obiekt planu bywa duży: mapa dopasowuje się do obrysu po wczytaniu panelu
     (result.kind === "strefa" ? showZone : showRegulation)(result.id, { fit: true });
@@ -2055,6 +2083,327 @@ function setupSearch() {
   selectTab(kind);
 }
 
+// --- trasa samochodowa ---
+
+// Punkty trasy (start, przystanki, przy stałym końcu – koniec na końcu listy) i opcje, zapamiętane w przeglądarce
+const ROUTE_KEY = "spacerownik.route";
+// Limit przystanków jak w POST /api/route
+const ROUTE_MAX_STOPS = 25;
+const ROUTE_ENDINGS = { dowolny: "na ostatnim przystanku", staly: "w ostatnim punkcie listy", powrot: "powrót na start" };
+const ROUTE_METRICS = { czas: "najszybsza", dlugosc: "najkrótsza" };
+const ROUTE_METHODS = {
+  dokladna: "kolejność optymalna",
+  przyblizona: "kolejność przybliżona (dużo przystanków)",
+  uzytkownika: "kolejność z listy",
+};
+
+// Podpowiedź pustego panelu (jak w index.html)
+const PANEL_HINT = "Kliknij działkę lub budynek na mapie albo wyszukaj adres.";
+const finite = (value) => typeof value === "number" && Number.isFinite(value);
+
+// Tryb trasy: kliknięcie mapy i wynik wyszukiwania dodają punkt zamiast otwierać panel działki
+let routeMode = false;
+// Wczytanie przy starcie modułu, więc dopiero po stałych używanych w loadRoutePlan
+let routePlan = loadRoutePlan();
+// Wynik POST /api/route dla bieżącej listy; każda zmiana listy albo opcji go kasuje
+let routeResult = null;
+let routeBusy = false;
+let routeMessage = null;
+let routeMarkers = [];
+// Numer zmiany listy: wynik wyznaczony dla starszej listy (zmiana w trakcie obliczeń) jest pomijany
+let routeRevision = 0;
+
+/** Punkty i opcje trasy z przeglądarki; złe wpisy pomijane, nieznane opcje – domyślne. */
+function loadRoutePlan() {
+  const stored = storedObject(ROUTE_KEY);
+  const points = (Array.isArray(stored.points) ? stored.points : [])
+    .filter((point) => point && finite(point.lng) && finite(point.lat))
+    .slice(0, ROUTE_MAX_STOPS + 2)
+    .map(({ lng, lat, label }) => ({ lng, lat, label: typeof label === "string" ? label : null }));
+  return {
+    points,
+    zakonczenie: Object.hasOwn(ROUTE_ENDINGS, stored.zakonczenie) ? stored.zakonczenie : "dowolny",
+    metryka: Object.hasOwn(ROUTE_METRICS, stored.metryka) ? stored.metryka : "czas",
+    optymalizuj: stored.optymalizuj !== false,
+  };
+}
+
+const pointText = (point) => point.label ?? `${number(point.lat, 5)}, ${number(point.lng, 5)}`;
+const fixedEnd = () => routePlan.zakonczenie === "staly";
+
+/** Przystanki listy (bez startu i stałego końca). */
+function routeStops() {
+  return routePlan.points.slice(1, fixedEnd() ? -1 : undefined);
+}
+
+/** Powód, dla którego trasy nie da się jeszcze wyznaczyć; null – można wyznaczać. */
+function routeProblem() {
+  const stops = routeStops().length;
+  if (routePlan.points.length < (fixedEnd() ? 3 : 2)) {
+    return `Dodaj start i co najmniej jeden przystanek${fixedEnd() ? " oraz koniec" : ""}.`;
+  }
+  if (stops > ROUTE_MAX_STOPS) return `Najwyżej ${ROUTE_MAX_STOPS} przystanków (jest ${stops}).`;
+  return null;
+}
+
+/** Zmiana listy albo opcji: zapis w przeglądarce, skasowany wynik, nowe znaczniki i panel. */
+function routeChanged() {
+  localStorage.setItem(ROUTE_KEY, JSON.stringify(routePlan));
+  routeRevision++;
+  routeResult = null;
+  routeMessage = null;
+  map.getSource("trasa").setData(EMPTY_COLLECTION);
+  renderRoute();
+}
+
+function addRoutePoint({ lng, lat }, label = null) {
+  if (routePlan.points.length >= ROUTE_MAX_STOPS + 2) {
+    routeMessage = `Najwyżej ${ROUTE_MAX_STOPS} przystanków.`;
+    renderRoute();
+    return;
+  }
+  routePlan.points.push({ lng, lat, label });
+  routeChanged();
+}
+
+function moveRoutePoint(index, step) {
+  const points = routePlan.points;
+  [points[index], points[index + step]] = [points[index + step], points[index]];
+  routeChanged();
+}
+
+function removeRoutePoint(index) {
+  routePlan.points.splice(index, 1);
+  routeChanged();
+}
+
+/** Etykieta punktu listy: S – start, K – stały koniec, przystanki numerami w kolejności przejazdu z wyniku. */
+function routePointName(index) {
+  const last = routePlan.points.length - 1;
+  if (index === 0) return "S";
+  if (fixedEnd() && index === last && last > 0) return "K";
+  const stop = index - 1;
+  return String(routeResult ? routeResult.kolejnosc.indexOf(stop) + 1 : stop + 1);
+}
+
+// Start i koniec (litery) w kolorze akcentu, przystanki (numery) – w kolorze odnośników
+const routeBadgeClass = (base, name) => (/^\d+$/.test(name) ? base : `${base} route-marker-end`);
+
+/** Znaczniki punktów; przeciągnięcie przenosi punkt (etykieta adresu przestaje pasować, więc znika). */
+function renderRouteMarkers() {
+  routeMarkers.forEach((marker) => marker.remove());
+  routeMarkers = [];
+  if (!routeMode) return;
+  routePlan.points.forEach((point, index) => {
+    const name = routePointName(index);
+    const element = el("div", { class: routeBadgeClass("route-marker", name), title: pointText(point) }, name);
+    const marker = new maplibregl.Marker({ element, draggable: true }).setLngLat([point.lng, point.lat]).addTo(map);
+    marker.on("dragend", () => {
+      const { lng, lat } = marker.getLngLat();
+      routePlan.points[index] = { lng, lat, label: null };
+      routeChanged();
+    });
+    routeMarkers.push(marker);
+  });
+}
+
+const routeKm = (meters) => `${number(meters / 1000, 1)} km`;
+const routeMinutes = (seconds) => (seconds < 60 ? "poniżej 1 min" : `${number(seconds / 60)} min`);
+
+/** Nazwy kolejnych punktów przejazdu z wyniku: S, numery przystanków, K albo powrót na S. */
+function routeLegNames(result) {
+  const names = ["S", ...result.kolejnosc.map((_, position) => String(position + 1))];
+  if (fixedEnd()) names.push("K");
+  if (routePlan.zakonczenie === "powrot") names.push("S");
+  return names;
+}
+
+/** Przestawia przystanki listy w kolejność z wyniku (wynik zostaje, numery znaczników się nie zmieniają). */
+function acceptRouteOrder() {
+  const stops = routeStops();
+  const ordered = routeResult.kolejnosc.map((stop) => stops[stop]);
+  const end = fixedEnd() ? routePlan.points.slice(-1) : [];
+  routePlan.points = [routePlan.points[0], ...ordered, ...end];
+  localStorage.setItem(ROUTE_KEY, JSON.stringify(routePlan));
+  routeResult = { ...routeResult, kolejnosc: ordered.map((_, position) => position) };
+  renderRoute();
+}
+
+const routeButton = (text, onclick, disabled = false) =>
+  el("button", { type: "button", class: "route-button", disabled, onclick }, text);
+
+function routeResultSection(result) {
+  const names = routeLegNames(result);
+  const reordered = result.kolejnosc.some((stop, position) => stop !== position);
+  return [
+    el("h3", {}, "Wynik"),
+    rows([
+      ["Długość", routeKm(result.dlugosc_m)],
+      ["Czas przejazdu", routeMinutes(result.czas_s)],
+      ["Kolejność", ROUTE_METHODS[result.metoda] ?? result.metoda],
+    ]),
+    reordered && routeButton("Przyjmij kolejność", acceptRouteOrder),
+    el("p", { class: "note" }, "Czas przy dopuszczalnych prędkościach, bez ruchu ulicznego i świateł."),
+    result.odcinki.map((leg, index) =>
+      el(
+        "details",
+        { class: "route-leg" },
+        el("summary", {}, `${names[index]} → ${names[index + 1]}: ${routeKm(leg.dlugosc_m)}, ${routeMinutes(leg.czas_s)}`),
+        leg.ulice.length
+          ? el("ul", {}, leg.ulice.map((street) => el("li", {}, street)))
+          : el("p", { class: "muted" }, "Bez nazw ulic."),
+      ),
+    ),
+  ];
+}
+
+function routePointRow(point, index) {
+  const last = routePlan.points.length - 1;
+  const button = (text, title, onclick, disabled = false) =>
+    el("button", { type: "button", title, "aria-label": title, disabled, onclick }, text);
+  return el(
+    "li",
+    {},
+    el("span", { class: routeBadgeClass("route-badge", routePointName(index)) }, routePointName(index)),
+    el("span", { class: "route-label", title: pointText(point) }, pointText(point)),
+    button("↑", "Przesuń wyżej", () => moveRoutePoint(index, -1), index === 0),
+    button("↓", "Przesuń niżej", () => moveRoutePoint(index, 1), index === last),
+    button("×", "Usuń punkt", () => removeRoutePoint(index)),
+  );
+}
+
+function routeSelect(name, choices) {
+  return el(
+    "select",
+    {
+      onchange: (event) => {
+        routePlan[name] = event.target.value;
+        routeChanged();
+      },
+    },
+    Object.entries(choices).map(([value, label]) => el("option", { value, selected: routePlan[name] === value }, label)),
+  );
+}
+
+/** Panel trasy: lista punktów, opcje, przycisk wyznaczania, komunikat i wynik. */
+function renderRoute() {
+  renderRouteMarkers();
+  if (!routeMode) return;
+  // Wczytywanie innego panelu (np. działki sprzed włączenia trasy) nie nadpisze panelu trasy
+  panelRequest++;
+  const problem = routeProblem();
+  $("panel-content").replaceChildren(
+    ...nodes([
+      el("h2", {}, "Trasa samochodowa"),
+      el(
+        "p",
+        { class: "hint" },
+        "Klikaj na mapie albo wybieraj adresy w wyszukiwarce: pierwszy punkt to start, kolejne – przystanki. "
+          + "Znaczniki można przeciągać.",
+      ),
+      routePlan.points.length
+        ? el("ol", { class: "route-points" }, routePlan.points.map(routePointRow))
+        : el("p", { class: "muted" }, "Brak punktów."),
+      el(
+        "div",
+        { class: "route-options" },
+        el("label", {}, "Koniec trasy ", routeSelect("zakonczenie", ROUTE_ENDINGS)),
+        el("label", {}, "Trasa ", routeSelect("metryka", ROUTE_METRICS)),
+        el(
+          "label",
+          {},
+          el("input", {
+            type: "checkbox",
+            checked: routePlan.optymalizuj,
+            onchange: (event) => {
+              routePlan.optymalizuj = event.target.checked;
+              routeChanged();
+            },
+          }),
+          " Optymalizuj kolejność przystanków",
+        ),
+      ),
+      el(
+        "div",
+        { class: "route-actions" },
+        routeButton("Wyznacz trasę", calculateRoute, routeBusy || Boolean(problem)),
+        routeButton("Wyczyść", clearRoute, routeBusy || !routePlan.points.length),
+        routeButton("Zamknij", () => setRouteMode(false)),
+      ),
+      routeBusy && el("p", { class: "muted" }, "Wyznaczanie… (do kilku sekund)"),
+      (routeMessage || problem) && el("p", { class: "route-message" }, routeMessage ?? problem),
+      routeResult && routeResultSection(routeResult),
+    ]),
+  );
+}
+
+/** Ciało POST /api/route z listy punktów i opcji. */
+function routeRequest() {
+  const point = ({ lng, lat }) => ({ lon: lng, lat });
+  const body = {
+    start: point(routePlan.points[0]),
+    przystanki: routeStops().map(point),
+    zakonczenie: routePlan.zakonczenie,
+    metryka: routePlan.metryka,
+    optymalizuj: routePlan.optymalizuj,
+  };
+  if (fixedEnd()) body.koniec = point(routePlan.points.at(-1));
+  return body;
+}
+
+async function calculateRoute() {
+  const revision = routeRevision;
+  routeBusy = true;
+  routeMessage = null;
+  renderRoute();
+  try {
+    const result = await api(API.route, {}, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(routeRequest()),
+    });
+    if (revision !== routeRevision || !routeMode) return;
+    routeResult = result;
+    const features = result.odcinki.map((leg) => ({ type: "Feature", geometry: leg.geometria, properties: {} }));
+    map.getSource("trasa").setData({ type: "FeatureCollection", features });
+    fitTo({ type: "MultiLineString", coordinates: result.odcinki.map((leg) => leg.geometria.coordinates) });
+  } catch (error) {
+    if (revision !== routeRevision) return;
+    routeMessage = error instanceof ApiError ? error.message : `Nie udało się wyznaczyć trasy: ${error.message}`;
+  } finally {
+    routeBusy = false;
+    renderRoute();
+  }
+}
+
+function clearRoute() {
+  routePlan.points = [];
+  routeChanged();
+}
+
+/** Włącza albo wyłącza tryb trasy; po wyłączeniu linia i znaczniki znikają, a lista zostaje zapamiętana. */
+function setRouteMode(enabled) {
+  routeMode = enabled;
+  $("route-start").setAttribute("aria-pressed", String(enabled));
+  map.getCanvasContainer().classList.toggle("route-picking", enabled);
+  if (enabled) {
+    highlight();
+    renderRoute();
+    return;
+  }
+  routeRevision++;
+  routeResult = null;
+  routeMessage = null;
+  map.getSource("trasa").setData(EMPTY_COLLECTION);
+  renderRouteMarkers();
+  panelRequest++;
+  $("panel-content").replaceChildren(el("p", { class: "hint" }, PANEL_HINT));
+}
+
+function setupRoute() {
+  $("route-start").addEventListener("click", () => setRouteMode(!routeMode));
+}
+
 // --- stan danych i inicjalne zasilenie ---
 
 /** Baner pod paskiem; research – informacja o danych badawczych, którą ustawienie ogólne może ukryć. */
@@ -2246,6 +2595,7 @@ function start() {
   $("banner-action").addEventListener("click", startImport);
   setupSearch();
   setupWalk();
+  setupRoute();
   setupSettings();
   setupMinimap();
   checkData();

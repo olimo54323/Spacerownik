@@ -545,3 +545,39 @@ def test_data_tab_lists_status_counts_and_uploads_files_of_known_datasets():
     assert 'request.open("PUT", url)' in script and 'url.searchParams.set("nazwa", file.name)' in script
     assert 'request.upload.addEventListener("progress"' in script
     assert "Zaimportowano ${title}: ${number(objects)} obiektów${heightsText}.${note}" in script
+
+
+def _object_keys(script: str, name: str) -> set[str]:
+    """Klucze obiektu `const NAME = { klucz: "tekst", ... };` z app.js."""
+    block = script.split(f"const {name} = {{")[1].split("};")[0]
+    return set(re.findall(r"(\w+): \"", block))
+
+
+def test_route_panel_matches_route_api_and_draws_route_layer():
+    from spacerownik.api.route import LegResponse, RouteRequest, RouteResponse
+    from spacerownik.routing.search import Metric
+    from spacerownik.routing.stops import MAX_STOPS, Ending, OrderMethod
+
+    index = (WEB / "index.html").read_text(encoding="utf-8")
+    script = (WEB / "app.js").read_text(encoding="utf-8")
+    section = script.split("// --- trasa samochodowa ---")[1].split("// --- stan danych")[0]
+
+    assert 'id="route-start"' in index and '$("route-start")' in script
+    # Ciało żądania: pola modelu RouteRequest (koniec tylko przy stałym końcu trasy)
+    body = section.split("const body = {")[1].split("};")[0]
+    assert set(re.findall(r"^\s+(\w+):", body, flags=re.MULTILINE)) | {"koniec"} == set(RouteRequest.model_fields)
+    assert "body.koniec = " in section
+    # Opcje i limit jak w API, odczyt wyniku tylko z pól odpowiedzi
+    assert _object_keys(script, "ROUTE_ENDINGS") == {ending.value for ending in Ending}
+    assert _object_keys(script, "ROUTE_METRICS") == {metric.value for metric in Metric}
+    assert _object_keys(script, "ROUTE_METHODS") == {method.value for method in OrderMethod}
+    assert int(re.search(r"^const ROUTE_MAX_STOPS = (\d+);", script, flags=re.MULTILINE).group(1)) == MAX_STOPS
+    assert set(re.findall(r"\b(?:result|routeResult)\.(\w+)", section)) <= set(RouteResponse.model_fields)
+    assert set(re.findall(r"\bleg\.(\w+)", section)) <= set(LegResponse.model_fields)
+    # Linia trasy na źródle GeoJSON w kolorze z ustawień; lista zapamiętana w przeglądarce
+    assert 'trasa: { type: "geojson", data: EMPTY_COLLECTION }' in script
+    assert 'id: "trasa-line"' in script and 'map.setPaintProperty("trasa-line", "line-color", colors.route)' in script
+    assert 'const ROUTE_KEY = "spacerownik.route";' in script
+    # Kliknięcie mapy i wynik wyszukiwania w trybie trasy dodają punkt
+    assert "if (routeMode) return addRoutePoint(event.lngLat);" in script
+    assert "addRoutePoint({ lng: result.lon, lat: result.lat }, resultLabel(result));" in script
