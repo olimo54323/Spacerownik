@@ -17,6 +17,7 @@ wykonywany przy pierwszym starcie kontenera bazy z pustym wolumenem.
 | Adresy (EMUiA) | `adres_punkt`, `miejscowosc` | `spacerownik` | usługa WFS EMUiA gminy 2464011 |
 | Profile stref planu | `strefa_profil` | `spacerownik` | plik GML planu (`profilPodstawowy`, `profilDodatkowy`) |
 | Budynki 3D i wysokości | `budynek_lod1`, `budynek_wysokosc` | `spacerownik` | CityGML LoD1 GUGiK, przeliczenie z `budynek` |
+| Słownik rodzajów budynków | `rodzaj_budynku` | `spacerownik` | Klasyfikacja Środków Trwałych (KŚT), lista w `sql/schema.sql` |
 | Własne tabele Spacerownika | (dane OSM – w przygotowaniu) | `spacerownik` | OSM |
 
 Tabele zgodne z GeoBench są zawsze w `public` (skrypt ustawia `SET search_path TO public`), a własne tabele
@@ -85,12 +86,18 @@ erDiagram
         string zrodlo
         string id_lod1
     }
+    rodzaj_budynku {
+        string kod PK
+        string nazwa
+        string nazwa_kst
+    }
 ```
 
 `adres_punkt` łączy się z `miejscowosc` przez `id_miejscowosci` (kod TERYT SIMC) bez klucza obcego, żeby warstwy
 dało się importować w dowolnej kolejności, a z `budynek` przestrzennie (punkt wewnątrz obrysu). `strefa_profil`
 wskazuje strefę przez akt i jej `lokalny_id`. `budynek_wysokosc` wskazuje budynek EGiB przez `id_budynku`, a bryłę
-LoD1 przez `id_lod1`; obie bez kluczy obcych, bo importy zastępują swoje tabele w całości (`TRUNCATE`).
+LoD1 przez `id_lod1`; obie bez kluczy obcych, bo importy zastępują swoje tabele w całości (`TRUNCATE`). Z tego samego
+powodu `budynek.rodzaj` wskazuje `rodzaj_budynku.kod` bez klucza obcego.
 
 ## 2. Geometria
 
@@ -127,7 +134,7 @@ LoD1 przez `id_lod1`; obie bez kluczy obcych, bo importy zastępują swoje tabel
 |---|---|---|
 | `oid` | `integer` identity | klucz techniczny |
 | `id_budynku` | `varchar(200)` not null | unikalny |
-| `rodzaj` | `varchar(64)` | kod rodzaju budynku z EGiB |
+| `rodzaj` | `varchar(64)` | kod rodzaju budynku z EGiB według KŚT (nazwa w `spacerownik.rodzaj_budynku`) |
 | `kondygnacje_nadziemne`, `kondygnacje_podziemne` | `integer` | usługa 2464 ich nie podaje |
 | `data` | `timestamp` | |
 | `geom` | `geometry(MultiPolygon,2180)` | obrys budynku |
@@ -256,12 +263,44 @@ i w inicjalnym zasileniu.
 | `id_lod1` | `varchar(100)` | dopasowana bryła; pusta dla wysokości domyślnej |
 | `pokrycie` | `numeric(5,4)` | udział części wspólnej w polu budynku (0–1); pusty dla wysokości domyślnej |
 
-W bazie utworzonej przed dodaniem tych tabel trzeba je założyć ręcznie (skrypt schematu działa tylko przy pustym
-wolumenie); obie są na końcu `sql/schema.sql`:
+### `spacerownik.rodzaj_budynku` – słownik rodzajów budynków (KŚT)
+
+Nazwy kodów `budynek.rodzaj` z usługi WFS EGiB według Klasyfikacji Środków Trwałych: panel budynku pokazuje
+„mieszkalny (m)”, a wyszukiwanie szczegółowe ma listę rodzajów. Zawartość wstawia `sql/schema.sql`; kod spoza
+słownika aplikacja pokazuje sam.
+
+| Kolumna | Typ | Uwagi |
+|---|---|---|
+| `kod` | `varchar(10)` not null | kod z EGiB, klucz główny |
+| `nazwa` | `varchar(100)` not null | nazwa do wyświetlenia, np. `mieszkalny` |
+| `nazwa_kst` | `varchar(100)` not null | nazwa wartości w modelu EGiB, np. `produkcyjnyUslugowyIGospodarczy` |
+
+| Kod | Nazwa |
+|---|---|
+| `m` | mieszkalny |
+| `g` | produkcyjny, usługowy i gospodarczy |
+| `t` | transportu i łączności |
+| `k` | oświaty, nauki i kultury oraz sportu |
+| `z` | szpitala i inne budynki opieki zdrowotnej |
+| `b` | biurowy |
+| `h` | handlowo-usługowy |
+| `p` | przemysłowy |
+| `s` | zbiornik, silos i budynek magazynowy |
+| `i` | budynek niemieszkalny |
+
+### Uzupełnienie istniejącej bazy
+
+Skrypt schematu działa tylko przy pustym wolumenie, więc tabele dodane później trzeba w istniejącej bazie założyć
+ręcznie. Są na końcu `sql/schema.sql`: ostatnie 20 linii to słownik rodzajów budynków, a ostatnie 50 – także tabele
+LoD1 i wysokości. W Windows PowerShell 5.1 najpierw ustaw kodowanie potoku na UTF-8 – domyślne zamienia polskie
+znaki z nazw słownika na `?`:
 
 ```powershell
-Get-Content sql/schema.sql -Tail 29 | docker compose exec -T db psql -U postgres -d spacerownik
+$OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+Get-Content sql/schema.sql -Tail 20 -Encoding UTF8 | docker compose exec -T db psql -U postgres -d spacerownik
 ```
+
+Polecenie dla tabeli, która już istnieje, kończy się błędem `already exists` i niczego nie zmienia.
 
 ## 4. Klucze i indeksy
 

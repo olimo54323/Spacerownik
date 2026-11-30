@@ -27,13 +27,13 @@ Kod źródłowy: [github.com/olimo54323/Spacerownik](https://github.com/olimo543
 - [Import danych](import.md) – pobieranie WFS do cache, import do bazy, planu ogólnego i modeli 3D LoD1, wysokości
   budynków, raport, kontrola wyników, inicjalne zasilenie pustej bazy z aplikacji.
 - [Instrukcja użytkownika](user-guide.md) – mapa 2D i widok 3D budynków, bryła dopuszczalnej zabudowy, przekroczenia
-  wysokości, warstwy, tryb spaceru z mini-mapą, panel działki ze zgodnością ze strefą, panel budynku i strefy,
-  wyszukiwarka szybka i szczegółowa, zasilenie pustej bazy, ustawienia.
+  wysokości, warstwy, tryb spaceru z mini-mapą, panel działki ze zgodnością ze strefą, panel budynku z rodzajem KŚT
+  i strefy, wyszukiwarka szybka i szczegółowa, zasilenie pustej bazy, ustawienia (motyw, ruch, kolorystyka).
 - [Opis API](api.md) – endpointy HTTP (stan, import, wyszukiwanie, działka, zgodność i bryła działki, budynek, plan,
   słowniki, kafelki), kody odpowiedzi, plik OpenAPI.
 - [Referencja API](reference.md) – moduły, klasy i funkcje pakietu `spacerownik` generowane z docstringów.
-- [Architektura bazy danych](database.md) – tabele zgodne z GeoBench, tabele brył LoD1 i wysokości, klucze, indeksy,
-  układ współrzędnych.
+- [Architektura bazy danych](database.md) – tabele zgodne z GeoBench, tabele brył LoD1 i wysokości, słownik rodzajów
+  budynków KŚT, klucze, indeksy, układ współrzędnych.
 - [Źródła danych](data-sources.md) – WFS EGiB i EMUiA, plan ogólny, CityGML GUGiK, kolejność osi, dane testowe,
   `sources.toml`.
 - [Biblioteki open source](open-source.md) – wykorzystane biblioteki, narzędzia i licencje.

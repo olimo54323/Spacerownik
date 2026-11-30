@@ -193,7 +193,7 @@ Obiekty spełniające wszystkie wypełnione pola (AND); zapytanie bez pól daje 
 |---|---|
 | `/api/search/adres` | `miejscowosc` (identyfikator SIMC), `ulica` (nazwa albo fragment, bez polskich znaków też), `numer` (początek numeru porządkowego) |
 | `/api/search/dzialka` | `id` (początek identyfikatora), `jednostka` (np. `246401_1`), `obreb` (np. `0095`), `numer` (bez ułamka także działki podzielone: `58` → `58`, `58/1`…) |
-| `/api/search/budynek` | `id`, `jednostka`, `obreb`, `numer` (numer budynku w obrębie z identyfikatora `<jednostka>.<obręb>.<numer>_BUD`), `ulica`, `numer_adresu` |
+| `/api/search/budynek` | `id`, `jednostka`, `obreb`, `numer` (numer budynku w obrębie z identyfikatora `<jednostka>.<obręb>.<numer>_BUD`), `ulica`, `numer_adresu`, `rodzaj` (kod KŚT, np. `m`) |
 | `/api/search/pog` | `obiekt` (`strefa` domyślnie albo `regulacja`), `oznaczenie` (początek); dla stref: `symbol`, `profil_podstawowy`, `profil_dodatkowy` (kody, np. `KPT-MPZP-U`), zakresy `wysokosc_od/_do` (m), `intensywnosc_od/_do`, `zabudowa_od/_do` i `pbc_od/_do` (%, 0–100); dla regulacji: `rodzaj` |
 
 Zakresy są włączne; strefa bez wartości parametru nie spełnia zakresu tego parametru.
@@ -216,6 +216,7 @@ Wartości pola wyszukiwania szczegółowego z liczbą obiektów (najwyżej 2000)
 | `symbole_stref` | symbole stref | – |
 | `profile_podstawowe`, `profile_dodatkowe` | kody profili funkcjonalnych z nazwą | – |
 | `rodzaje_regulacji` | rodzaje regulacji | – |
+| `rodzaje_budynkow` | kody rodzajów budynków z danych z nazwą KŚT, np. `mieszkalny (m)` (kod spoza słownika – sam kod) | – |
 
 ```json
 [{"value":"KPT-MPZP-UHD","label":"teren usług handlu detalicznego","count":1}]
@@ -234,7 +235,7 @@ nieznanej działki.
 | Pole | Zawartość |
 |---|---|
 | `parcel` | `id_dzialki`, `numer_dzialki`, `numer_obrebu`, `nazwa_obrebu`, `numer_jednostki`, `nazwa_gminy`, `data`, `pole_m2`, `geometry` (GeoJSON) |
-| `buildings` | budynki przecinające działkę: `id_budynku`, `rodzaj`, `kondygnacje_nadziemne`, `pole_m2`, `wysokosc_m`, `zrodlo_wysokosci` |
+| `buildings` | budynki przecinające działkę: `id_budynku`, `rodzaj`, `rodzaj_nazwa`, `kondygnacje_nadziemne`, `pole_m2`, `wysokosc_m`, `zrodlo_wysokosci` |
 | `zones` | części działki w strefach: `oznaczenie`, `symbol`, `nazwa`, `lokalny_id`, `pole_m2` i `udzial` części, parametry zabudowy strefy, `profile_podstawowe` i `profile_dodatkowe` (nazwy profili), `akt_tytul`, `dane_badawcze` |
 | `regulations` | regulacje przecinające działkę: `rodzaj`, `oznaczenie`, `nazwa`, `lokalny_id`, `pole_m2` części wspólnej, `dane_badawcze` |
 
@@ -306,7 +307,8 @@ Pola dopuszczalne są `null`, gdy strefa nie określa parametru.
 
 ### GET /api/building?id=
 
-Budynek EGiB (`BuildingResponse`): `id_budynku`, `rodzaj`, kondygnacje nadziemne i podziemne, `data`, `pole_m2`,
+Budynek EGiB (`BuildingResponse`): `id_budynku`, `rodzaj` (kod KŚT), `rodzaj_nazwa` (nazwa ze słownika
+`spacerownik.rodzaj_budynku`, `null` dla kodu spoza słownika), kondygnacje nadziemne i podziemne, `data`, `pole_m2`,
 `adresy` (adresy, których punkty leżą w obrysie), `geometry`, `wysokosc_m` i `zrodlo_wysokosci`; 404 dla
 nieznanego budynku.
 
@@ -314,7 +316,7 @@ nieznanego budynku.
 tego samego rodzaju); obie wysokości są `null`, dopóki po imporcie budynków nie przeliczono wysokości.
 
 ```json
-{"id_budynku":"246401_1.9999.1_BUD","rodzaj":"m","kondygnacje_nadziemne":2,"pole_m2":100.0,
+{"id_budynku":"246401_1.9999.1_BUD","rodzaj":"m","rodzaj_nazwa":"mieszkalny","kondygnacje_nadziemne":2,"pole_m2":100.0,
  "adresy":["Testowa 1"],"wysokosc_m":6.5,"zrodlo_wysokosci":"lod1", "...": "..."}
 ```
 

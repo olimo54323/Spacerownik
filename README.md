@@ -40,7 +40,10 @@ kolumny, klucze i ograniczenia SRID), a importery są przeniesieniem na Pythona 
   wysokości z legendą, przełącznik 2D/3D zapamiętywany w przeglądarce, obracanie i kompas, wybrany budynek
   podświetlony w 3D.
 - Panel działki po kliknięciu: dane EGiB, budynki, części działki w strefach planu z parametrami zabudowy
-  i profilami funkcjonalnymi, regulacje; panele budynku (z adresami i wysokością ze źródłem), strefy i regulacji z powrotem do działki.
+  i profilami funkcjonalnymi, regulacje; panele budynku (z adresami, rodzajem KŚT i wysokością ze źródłem), strefy
+  i regulacji z powrotem do działki.
+- Słownik rodzajów budynków według Klasyfikacji Środków Trwałych w bazie: „mieszkalny (m)” w panelu budynku
+  i na liście budynków działki, wyszukiwanie budynków po rodzaju.
 - Zgodność zabudowy ze strefą planu w panelu działki (`/api/parcel/compliance`): wysokość, udział powierzchni
   zabudowy i nadziemna intensywność dla każdej części działki w strefie, z budynkami przyciętymi do części,
   ze statusem (zgodny, przekroczony, brak limitu, brak danych) i oznaczeniem wartości szacowanych.
@@ -51,8 +54,9 @@ kolumny, klucze i ograniczenia SRID), a importery są przeniesieniem na Pythona 
   start ze środka mapy, z działki albo przed budynkiem (z panelu budynku i od strony punktu adresowego), powrót do
   zapisanego miejsca, mini-mapa (przeniesienie kliknięciem, przeciąganie, przybliżanie, zmiana rozmiaru) i prosta
   kolizja ze ścianami budynków.
-- Okno ustawień (zakładki Ogólne, Ruch, Kolorystyka) zapamiętywanych w przeglądarce: prędkości i czułość spaceru,
-  mini-mapa, kolizja, informacja o danych badawczych.
+- Okno ustawień (zakładki Ogólne, Ruch, Kolorystyka) zapamiętywanych w przeglądarce: ciemny motyw (także według
+  systemu, z przyciemnionym podkładem), prędkości i czułość spaceru, mini-mapa, kolizja, informacja o danych
+  badawczych, kolory i krycie budynków, wyboru i bryły dopuszczalnej zabudowy.
 - Wyszukiwarka z zakładkami Adres, Działka, Budynek i POG: wyszukiwanie szybkie (bez względu na wielkość liter
   i polskie znaki, `pg_trgm` + `unaccent`) oraz szczegółowe z polami zakładki, listami wartości z bazy
   i zakresami od–do parametrów stref.
@@ -61,8 +65,9 @@ kolumny, klucze i ograniczenia SRID), a importery są przeniesieniem na Pythona 
 - Testy jednostkowe, testy na bazie PostGIS i testy e2e aplikacji, importu i mapy w Docker Compose uruchamiane
   w GitHub Actions.
 
-**W przygotowaniu:** słownik rodzajów budynków KŚT, kolory budynków i ciemny motyw w ustawieniach, analizy
-(zacienienie, trasa piesza); później budynki LoD2 z dachami (three.js).
+**W przygotowaniu:** trasa po drogach OSM z przystankami (najkrótsza albo najszybsza, z jednokierunkowością
+i zakazami skrętu, kolejność przystanków jak w modelu VRP) i tryb jazdy – przejazd trasą na wysokości kierowcy;
+potem wydanie z tagiem.
 
 ## Szybki start
 

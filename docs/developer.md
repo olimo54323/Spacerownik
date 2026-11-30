@@ -158,6 +158,9 @@ $env:SPACEROWNIK_E2E_URL = "http://localhost:8000"
 pytest -m e2e -v
 ```
 
+Interfejs (`web/`) jest kopiowany do obrazu aplikacji (`COPY web ./web`), a nie podmontowany: po zmianach w `web/`
+i w kodzie przed testem e2e trzeba przebudować obraz (`--build`), inaczej kontener serwuje stare pliki.
+
 - Testy bazodanowe działają w transakcjach wycofywanych na końcu, więc nie zmieniają danych. Testy importu
   (`tests/test_load_db.py`) otwierają transakcję przed importem: `conn.transaction()` w zapisie tworzy wtedy punkt
   zapisu zamiast własnej, zatwierdzanej transakcji, a wycofanie obejmuje też `TRUNCATE` i indeksy.
@@ -179,7 +182,9 @@ pytest -m e2e -v
   konkretne wartości: strefy próbki planu (`plan_ogolny.gml`, EPSG:2177) mogą nie obejmować działek próbek.
   Tryb spaceru sprawdzają na każdej bazie przez serwowane pliki (elementy spaceru, okno ustawień z zakładkami
   i przełącznikami, mini-mapa, stały górny kąt wzroku), a na bazie z próbek – kafelek z wersją w adresie (`?v=`
-  daje ten sam kafelek) i dane startu spaceru (obrys budynku, punkt adresowy z budynkiem).
+  daje ten sam kafelek) i dane startu spaceru (obrys budynku, punkt adresowy z budynkiem). Kolorystykę, motyw
+  i baner zasilenia sprawdzają w serwowanych plikach, a słownik rodzajów KŚT (lista, wyszukiwanie po rodzaju, nazwa
+  w panelu budynku i działki) na próbkach.
 - Zgodność, bryłę i przekroczenia wysokości liczbowo sprawdzają testy bazodanowe (`tests/test_queries_db.py`)
   na strefie wstawianej w fixture: udział zabudowy, intensywność z kondygnacjami szacowanymi, brak danych przy
   budynku bez wysokości, pola dopuszczalne bryły, przekroczenie w kafelku budynków (także wartość równa limitowi).
@@ -190,6 +195,10 @@ pytest -m e2e -v
   `DEFAULT_HEIGHT_M`. W trybie spaceru sprawdzają ustawienia ruchu (wartości domyślne w zakresach), okno ustawień
   z zakładkami i zapisem w przeglądarce, górny kąt wzroku poniżej 89,25°, przywracanie ustawień mapy po spacerze,
   starty spaceru, mini-mapę (gesty, przyciski, rozmiar, źródła kafelków z wersją) i stałe kolizji ze ścianami.
+  Pilnują też kolorystyki (poprawne wartości domyślne, brak kolorów budynków wpisanych na sztywno, aktualizacja
+  warstw), motywu (kolory interfejsu tylko w zmiennych CSS, każda z wartością ciemną), nazwy kroku wysokości
+  w banerze zasilenia (`HEIGHTS_STEP` jak w `spacerownik.importers.initial`) i list wartości wyszukiwarki
+  (każda istnieje w `/api/dictionary`).
   Samego renderowania WebGL (widok 3D, bryła działki, spacer) ani sterowania nie testujemy automatycznie – nie ma
   testów JavaScriptu w przeglądarce, więc testy czytają `app.js` jako tekst.
 - `tests/conftest.py` ustawia `SPACEROWNIK_INITIAL_IMPORT=false`: testy uruchamiające `lifespan` nie zasilą bazy,
@@ -256,9 +265,13 @@ wszystko do wartości domyślnych.
 | `spacerownik.searchTab` | ostatnia zakładka wyszukiwarki |
 | `spacerownik.settingsTab` | ostatnia zakładka okna ustawień |
 | `spacerownik.walkSettings` | ustawienia ruchu spaceru: `walkSpeed`, `runSpeed`, `mouseSensitivity`, `turnSpeed` |
-| `spacerownik.generalSettings` | przełączniki: `showResearchInfo`, `showMinimap`, `walkCollision` |
+| `spacerownik.generalSettings` | przełączniki `showResearchInfo`, `showMinimap`, `walkCollision` i motyw `theme` (`system`, `light`, `dark`) |
+| `spacerownik.colorSettings` | kolorystyka: kolory `#rrggbb` i krycie 0–1 według `COLOR_SETTINGS` |
 | `spacerownik.walkPlace` | miejsce ostatniego spaceru: `lng`, `lat`, `bearing`, `pitch` |
 | `spacerownik.minimap` | przybliżenie i skala mini-mapy: `zoom`, `width`, `height` (1–2 rozmiarów podstawowych) |
 
-Nowe ustawienie z przełącznikiem trafia do `GENERAL_SETTINGS`, a liczbowe z zakresem do `WALK_SETTINGS` w `web/app.js`
-(wiersze zakładki **Ruch** budują się same z `WALK_SETTINGS`).
+Nowe ustawienie z przełącznikiem trafia do `GENERAL_SETTINGS`, liczbowe z zakresem do `WALK_SETTINGS`, a kolor
+albo krycie do `COLOR_SETTINGS` w `web/app.js` (wiersze zakładek **Ruch** i **Kolorystyka** budują się same
+z definicji). Kolory interfejsu (tła, tekst, linie, plakietki) zapisuje się wyłącznie jako zmienne CSS w `:root`
+z wartością dla ciemnego motywu w `body.dark` w `web/style.css` – kolor wpisany na sztywno poza tymi blokami
+wykrywa test.

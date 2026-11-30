@@ -47,9 +47,11 @@ Uruchamiane po udanym `lint-test`:
       widoku 3D, przełączniki bryły dopuszczalnej zabudowy i przekroczeń wysokości, wyszukiwanie szybkie
       i szczegółowe, słowniki, panel działki, zgodność i bryła działki (spójne ze strefami panelu, 404 dla
       nieznanej działki), strefa i regulacja z profilami, wysokości budynków w panelu i stanie danych, kafelki
-      z atrybutami wysokości i z wersją w adresie (`?v=`) oraz dane startu spaceru (obrys budynku, punkt adresowy) –
-      na próbkach w bazie (po zasileniu i imporcie), bez zmian w konfiguracji joba; tryb spaceru (elementy spaceru,
-      okno ustawień z zakładkami i przełącznikami, mini-mapa, stały górny kąt wzroku) w serwowanych plikach.
+      z atrybutami wysokości i z wersją w adresie (`?v=`), dane startu spaceru (obrys budynku, punkt adresowy)
+      oraz słownik rodzajów budynków KŚT (lista, wyszukiwanie po rodzaju, nazwa w panelu) – na próbkach w bazie
+      (po zasileniu i imporcie), bez zmian w konfiguracji joba; tryb spaceru (elementy spaceru, okno ustawień
+      z zakładkami i przełącznikami, mini-mapa, stały górny kąt wzroku), kolorystyka, ciemny motyw i baner
+      zasilenia w serwowanych plikach.
 6. Przy błędzie logi kontenerów, na końcu zawsze `docker compose down -v`.
 
 ## Dokumentacja (`docs.yml`)

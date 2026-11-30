@@ -202,8 +202,8 @@ Panel działki zawiera:
 
     Pod parametrami każdej strefy jest sekcja **Zgodność ze strefą** (opis niżej).
 3. **Regulacje:** obszary regulacji przecinające działkę z polem części wspólnej.
-4. **Budynki:** budynki na działce z polem obrysu, liczbą kondygnacji nadziemnych i wysokością (dopisek
-   „(szacowana)” przy wysokości domyślnej).
+4. **Budynki:** budynki na działce z polem obrysu, rodzajem KŚT (np. „mieszkalny (m)”), liczbą kondygnacji
+   nadziemnych i wysokością (dopisek „(szacowana)” przy wysokości domyślnej).
 
 Oznaczenie strefy, oznaczenie regulacji i identyfikator budynku są odnośnikami – otwierają panel tego obiektu.
 Przyciski **Spacer stąd** i (przy działce znalezionej po adresie) **Spacer przed budynkiem** rozpoczynają spacer
@@ -253,7 +253,8 @@ Jeśli ocena się nie wczyta, sekcja podaje „Nie udało się wczytać oceny zg
 
 ## 5. Panel budynku, strefy i regulacji
 
-**Budynek:** identyfikator EGiB, rodzaj (kod KŚT), kondygnacje nadziemne i podziemne, **wysokość** i **źródło
+**Budynek:** identyfikator EGiB, rodzaj według Klasyfikacji Środków Trwałych z kodem z EGiB (np. „Rodzaj (kod KŚT):
+mieszkalny (m)”; kod spoza słownika pokazuje się sam), kondygnacje nadziemne i podziemne, **wysokość** i **źródło
 wysokości** („model 3D LoD1 (GUGiK)” albo „szacowana – mediana budynków tego rodzaju”), pole obrysu, data danych
 oraz adresy, których punkty leżą w obrysie budynku. Przycisk na dole panelu:
 
@@ -305,7 +306,7 @@ pól każdej zakładki zostają przy przełączaniu zakładek.
 |---|---|
 | **Adres** | miejscowość (lista), ulica (podpowiedzi z bazy dla wybranej miejscowości, można wpisać fragment), numer (początek, np. `12` znajduje też `12A` i `12/14`) |
 | **Działka** | początek identyfikatora, jednostka ewidencyjna (lista), obręb (lista obrębów wybranej jednostki), numer działki (`58` znajduje też `58/1`, `58/4` tylko tę działkę) |
-| **Budynek** | początek identyfikatora, jednostka, obręb, numer budynku w obrębie (z identyfikatora), ulica i numer adresu |
+| **Budynek** | początek identyfikatora, jednostka, obręb, numer budynku w obrębie (z identyfikatora), ulica i numer adresu, rodzaj KŚT (lista, np. `mieszkalny (m)`) |
 | **POG** | obiekt (strefy albo regulacje), początek oznaczenia; dla stref: strefa (symbol z listy), profil podstawowy, profil dodatkowy i zakresy parametrów; dla regulacji: rodzaj regulacji |
 
 Listy wartości pokazują w nawiasie liczbę obiektów, np. `SU – Strefa usługowa (…)` z liczbą stref o tym symbolu.
@@ -322,7 +323,8 @@ Wyszukiwanie szczegółowe zwraca najwyżej 50 wyników; przy większej liczbie 
 Gdy baza nie ma danych, baner pokazuje „Baza danych jest pusta” z przyciskiem **Zasil bazę**. Przycisk uruchamia
 w tle import działek, budynków, adresów, modeli 3D budynków (paczka LoD1 GUGiK) i planu ogólnego (z dysku albo
 pobranych z usług) oraz przeliczenie wysokości budynków. Baner pokazuje
-bieżący krok i postęp stron, a po zakończeniu liczbę zapisanych obiektów; mapa sama odświeża wtedy warstwy.
+bieżący krok i postęp stron, a po zakończeniu liczbę zapisanych obiektów i osobno liczbę budynków z wysokością,
+np. „Baza zasilona: 125 430 obiektów, wysokości 62 240 budynków.”; mapa sama odświeża wtedy warstwy.
 Szczegóły i konfiguracja: [Import danych](import.md).
 
 Jeśli zasilenie się nie powiedzie, baner podaje przyczynę i przycisk pozwala spróbować ponownie.
@@ -346,17 +348,35 @@ przeglądarce na tym komputerze); okno pamięta też ostatnio otwartą zakładk�
 | Zakładka | Ustawienie | Domyślnie | Zakres |
 |---|---|---|---|
 | **Ogólne** | Pokazuj informację, że plan ogólny to dane badawcze (baner i ramki w panelach) | włączone | – |
+| **Ogólne** | Motyw | według systemu | według systemu, jasny, ciemny |
 | **Ruch** | Prędkość chodu | 10 m/s | 1–50 m/s |
 | **Ruch** | Prędkość z Shift | 30 m/s | 2–100 m/s |
 | **Ruch** | Czułość myszy (skala jak w grach) | 20 | 5–100 |
 | **Ruch** | Obrót strzałkami | 60°/s | 15–180°/s |
 | **Ruch** | Pokazuj mini-mapę w spacerze | włączone | – |
 | **Ruch** | Zatrzymuj na ścianach budynków | włączone | – |
-| **Kolorystyka** | w przygotowaniu (kolory i przezroczystość budynków, ciemny motyw) | – | – |
+| **Kolorystyka** | kolory i krycie (tabela niżej) | jak na mapie domyślnie | krycie 0–100% |
 
-Wartości ruchu ustawia się suwakiem albo wpisuje w pole obok; wartość spoza zakresu jest przycinana do najbliższej
-granicy. **Przywróć domyślne** w zakładce **Ruch** przywraca wartości domyślne tej zakładki. Górny kąt wzroku
-w spacerze (89°) jest stały: przy większym MapLibre nie potrafi poprawnie narysować widoku.
+Wartości ruchu i krycia ustawia się suwakiem albo wpisuje w pole obok; wartość spoza zakresu jest przycinana do
+najbliższej granicy. **Przywróć domyślne** w zakładkach **Ruch** i **Kolorystyka** przywraca wartości domyślne tej
+zakładki. Górny kąt wzroku w spacerze (89°) jest stały: przy większym MapLibre nie potrafi poprawnie narysować
+widoku.
+
+**Motyw:** **ciemny** zmienia tło paneli, okien i przycisków mapy na ciemne oraz przyciemnia podkład OpenStreetMap
+(granice działek są wtedy jaśniejsze); **według systemu** idzie za ustawieniem motywu w systemie, także gdy zmieni
+się ono w trakcie pracy. Kolory budynków ustawia zakładka **Kolorystyka** niezależnie od motywu.
+
+**Kolorystyka:** kolor wybiera się próbnikiem, a zmianę od razu widać na mapie, w legendzie i na mini-mapie spaceru.
+Kolory stref planu wynikają z legendy symboli i nie są ustawieniem.
+
+| Ustawienie | Domyślnie |
+|---|---|
+| Budynki 2D (kolor i krycie) | brązowy `#9c7b62`, 60% |
+| Bryły 3D – wysokość z LoD1 / szacowana / brak wysokości | `#9c7b62` / `#e08a3c` / `#a0a0a0` |
+| Bryły 3D – krycie | 85% |
+| Przekroczenia – ponad limit / w limicie / bez oceny | `#8e44ad` / `#5b9b6b` / `#bdbdbd` |
+| Wybrany obiekt | `#d1495b` |
+| Bryła dopuszczalnej zabudowy (kolor i krycie) | `#2f7dd1`, 25% |
 
 ## Dane w aplikacji
 
