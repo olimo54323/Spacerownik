@@ -127,7 +127,7 @@ def test_interface_has_walk_mode_with_settings_dialog_and_minimap():
     for element_id in (*walk, "settings-open", *minimap, *switches):
         assert f'id="{element_id}"' in page, element_id
     assert '<dialog id="settings"' in page
-    assert re.findall(r'data-tab="(\w+)"', page) == ["ogolne", "ruch", "kolorystyka"]
+    assert re.findall(r'data-tab="(\w+)"', page) == ["ogolne", "ruch", "kolorystyka", "dane"]
     # Górny kąt wzroku na stałe poniżej 89,25° (od tego kąta MapLibre stawia środek mapy 10 km przed kamerą)
     assert re.search(r"^const WALK_MAX_PITCH = 89;", script, flags=re.MULTILINE)
     for key in ("walkSettings", "generalSettings", "walkPlace", "minimap"):
