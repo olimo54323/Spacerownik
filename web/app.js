@@ -98,6 +98,9 @@ const WALK_SETTINGS = {
   // Skala jak w grach; setna część to stopnie obrotu na piksel ruchu myszy (20 → 0,2°/px)
   mouseSensitivity: { label: "Czułość myszy", unit: "", value: 20, min: 5, max: 100, step: 1 },
   turnSpeed: { label: "Obrót strzałkami", unit: "°/s", value: 60, min: 15, max: 180, step: 5 },
+  // Jazda trasą z panelu Trasa: jedna prędkość na całej trasie i postój na każdym przystanku
+  driveSpeed: { label: "Prędkość jazdy", unit: "km/h", value: 50, min: 10, max: 300, step: 10 },
+  stopPause: { label: "Postój na przystanku", unit: "s", value: 3, min: 0, max: 30, step: 1 },
 };
 const WALK_SETTINGS_KEY = "spacerownik.walkSettings";
 // Ustawienia ogólne (zakładka Ogólne) i ostatnio otwarta zakładka okna ustawień
@@ -829,7 +832,8 @@ function createMinimap() {
   });
   // Kliknięcie bez przeciągania przenosi spacerowicza w to miejsce z obecnym kierunkiem patrzenia
   created.on("click", (event) => {
-    if (walk) startWalk(event.lngLat, walk.bearing);
+    // W jeździe położenie wyznacza trasa
+    if (walk && !walk.drive) startWalk(event.lngLat, walk.bearing);
   });
   minimapMarker = new maplibregl.Marker({ element: el("div", { class: "minimap-arrow" }), rotationAlignment: "map" })
     .setLngLat([walk.lng, walk.lat])
@@ -895,12 +899,15 @@ function setupMinimap() {
   });
 }
 
+// Wysokość oczu: spacerowicza albo kierowcy w jeździe trasą
+const walkEyeHeight = () => (walk.drive ? DRIVER_EYE_M : EYE_HEIGHT_M);
+
 /** Ustawia kamerę w oku spacerowicza. */
 function placeWalkCamera() {
   // MapLibre liczy kamerę od bieżącej wysokości środka mapy, a ta po patrzeniu w poziom bywa wysoko nad ziemią (E7.0)
   map.setCenterElevation(0);
   map.jumpTo(
-    map.calculateCameraOptionsFromCameraLngLatAltRotation([walk.lng, walk.lat], EYE_HEIGHT_M, walk.bearing, walk.pitch, 0),
+    map.calculateCameraOptionsFromCameraLngLatAltRotation([walk.lng, walk.lat], walkEyeHeight(), walk.bearing, walk.pitch, 0),
   );
   updateMinimap();
 }
@@ -967,6 +974,8 @@ function stopWalk() {
   map.getCanvasContainer().classList.remove("walking", "looking");
   $("view-3d").disabled = false;
   $("walk-bar").hidden = true;
+  $("walk-bar").classList.remove("driving");
+  $("walk-stop").textContent = "Zakończ spacer (Esc)";
   $("walk-start").disabled = false;
   $("walk-resume").disabled = !storedWalkPlace();
   applyMinimap();
@@ -977,6 +986,12 @@ function stepWalk(now) {
   if (!walk) return;
   const dt = Math.min((now - walk.last) / 1000, 0.1);
   walk.last = now;
+  if (walk.drive) {
+    // Jazda trasą: kamerę przesuwa trasa, klawisze tylko rozglądają
+    stepDrive(dt);
+    walk.frame = requestAnimationFrame(stepWalk);
+    return;
+  }
   const keys = walk.keys;
   const pressed = (code) => (keys.has(code) ? 1 : 0);
   const forward = pressed("KeyW") - pressed("KeyS");
@@ -1174,6 +1189,12 @@ function setupWalk() {
     const typing = ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName);
     // Esc przy otwartej wyszukiwarce zamyka wyszukiwarkę, nie spacer
     if (event.key === "Escape" && $("search-dialog").hidden && !typing) return stopWalk();
+    // Jazda: pojedyncze naciśnięcia – pauza i zmiana prędkości
+    if (walk.drive && !typing && Object.hasOwn(DRIVE_KEYS, event.code)) {
+      event.preventDefault();
+      if (!event.repeat) DRIVE_KEYS[event.code] ? changeDriveSpeed(DRIVE_KEYS[event.code]) : toggleDrivePause();
+      return;
+    }
     if (typing || !WALK_KEYS.includes(event.code)) return;
     event.preventDefault();
     walk.keys.add(event.code);
@@ -1665,6 +1686,8 @@ function showRegulation(id, { fit = false, parcelId, address } = {}) {
 
 
 function onMapClick(event) {
+  // W jeździe kliknięcie służy tylko rozglądaniu (zmiana punktów skasowałaby trasę pod jadącym)
+  if (walk?.drive) return;
   if (routeMode) return addRoutePoint(event.lngLat);
   // W widoku 3D kliknięcie trafia w bryłę (także jej ścianę), w 2D – w obrys
   const layer = view3d ? BUILDING_3D_LAYER : "budynki-fill";
@@ -2242,7 +2265,12 @@ function routeResultSection(result) {
       ["Czas przejazdu", routeMinutes(result.czas_s)],
       ["Kolejność", ROUTE_METHODS[result.metoda] ?? result.metoda],
     ]),
-    reordered && routeButton("Przyjmij kolejność", acceptRouteOrder),
+    el(
+      "div",
+      { class: "route-actions" },
+      routeButton("Jedź trasą", () => startDrive(result)),
+      reordered && routeButton("Przyjmij kolejność", acceptRouteOrder),
+    ),
     el("p", { class: "note" }, "Czas przy dopuszczalnych prędkościach, bez ruchu ulicznego i świateł."),
     result.odcinki.map((leg, index) =>
       el(
@@ -2402,6 +2430,164 @@ function setRouteMode(enabled) {
 
 function setupRoute() {
   $("route-start").addEventListener("click", () => setRouteMode(!routeMode));
+  $("drive-pause").addEventListener("click", (event) => {
+    toggleDrivePause();
+    // Bez fokusu na przycisku spacja nie przełączy pauzy drugi raz (klawisz jazdy i aktywacja przycisku)
+    event.currentTarget.blur();
+  });
+}
+
+// --- jazda trasą ---
+
+// Jazda wzdłuż wyznaczonej trasy to tryb spaceru, w którym kamerę przesuwa trasa: oczy kierowcy, kierunek patrzenia
+// na punkt DRIVE_LOOKAHEAD_M przed kamerą z ograniczoną szybkością obrotu (bez szarpnięć na zakrętach), postój
+// na każdym przystanku. Prędkość jedna na całej trasie (ustawienie driveSpeed)
+const DRIVER_EYE_M = 1.2;
+const DRIVE_LOOKAHEAD_M = 20;
+const DRIVE_TURN_DEG_S = 90;
+const DRIVE_SPEED_STEP = 10;
+// Klawisze jazdy (pojedyncze naciśnięcia): 0 – pauza, ±1 – prędkość o DRIVE_SPEED_STEP km/h; poza WALK_KEYS
+const DRIVE_KEYS = { Space: 0, Equal: 1, NumpadAdd: 1, Minus: -1, NumpadSubtract: -1 };
+const DRIVE_STOP_TITLES = { S: "Start", K: "Koniec" };
+
+// Różnica kątów sprowadzona do przedziału od -180° do 180°
+const angleDelta = (degrees) => ((((degrees + 180) % 360) + 360) % 360) - 180;
+
+/** Opis punktu przejazdu o nazwie z wyniku (S, numer albo K): adres albo współrzędne z listy punktów trasy. */
+function drivePointLabel(result, name, position) {
+  const points = routePlan.points;
+  if (name === "S") return pointText(points[0]);
+  if (name === "K") return pointText(points.at(-1));
+  return pointText(points[result.kolejnosc[position - 1] + 1]);
+}
+
+/** Trasa z wyniku jako jedna linia w lokalnych metrach z długościami narastająco i przystankami na końcach odcinków. */
+function drivePath(result) {
+  const [lng, lat] = result.odcinki[0].geometria.coordinates[0];
+  const local = localMeters({ lng, lat });
+  const names = routeLegNames(result);
+  const points = [];
+  const lengths = [];
+  const stops = [];
+  result.odcinki.forEach((leg, index) => {
+    for (const coordinate of leg.geometria.coordinates) {
+      const [x, y] = local.toXY(coordinate);
+      const previous = points.at(-1);
+      if (previous && previous[0] === x && previous[1] === y) continue;
+      lengths.push(previous ? lengths.at(-1) + Math.hypot(x - previous[0], y - previous[1]) : 0);
+      points.push([x, y]);
+    }
+    const name = names[index + 1];
+    const title = DRIVE_STOP_TITLES[name] ?? `Przystanek ${name}`;
+    stops.push({ distance: lengths.at(-1), title, label: drivePointLabel(result, name, index + 1) });
+  });
+  return { local, points, lengths, stops, length: lengths.at(-1) };
+}
+
+/** Punkt trasy (lokalne metry) po przejechaniu `distance` metrów od startu. */
+function drivePointAt(path, distance) {
+  const { points, lengths } = path;
+  const along = clamp(distance, 0, path.length);
+  let low = 0;
+  let high = lengths.length - 1;
+  while (high - low > 1) {
+    const middle = (low + high) >> 1;
+    if (lengths[middle] < along) low = middle;
+    else high = middle;
+  }
+  const span = lengths[high] - lengths[low];
+  const t = span ? (along - lengths[low]) / span : 0;
+  const [[ax, ay], [bx, by]] = [points[low], points[high]];
+  return [ax + t * (bx - ax), ay + t * (by - ay)];
+}
+
+/** Kierunek jazdy w stopniach (0° – północ) na punkt DRIVE_LOOKAHEAD_M dalej; na końcu trasy – z ostatniego kawałka. */
+function driveHeading(path, distance) {
+  for (const [from, to] of [
+    [distance, distance + DRIVE_LOOKAHEAD_M],
+    [distance - DRIVE_LOOKAHEAD_M, distance],
+  ]) {
+    const [ax, ay] = drivePointAt(path, from);
+    const [bx, by] = drivePointAt(path, to);
+    if (Math.hypot(bx - ax, by - ay) > 0.5) return (Math.atan2(bx - ax, by - ay) * 180) / Math.PI;
+  }
+  return null;
+}
+
+/** Rusza z punktu S trasy z wyniku POST /api/route (trwający spacer kończy). */
+function startDrive(result) {
+  const path = drivePath(result);
+  if (walk) stopWalk();
+  const heading = driveHeading(path, 0) ?? map.getBearing();
+  startWalk(path.local.toLngLat(path.points[0]), heading);
+  // stop – numer przystanku, do którego jedzie; wait – pozostały postój w sekundach
+  walk.drive = { path, distance: 0, heading, stop: 0, wait: 0, paused: false, finished: false };
+  $("walk-bar").classList.add("driving");
+  $("walk-stop").textContent = "Zakończ jazdę (Esc)";
+  updateDriveBar();
+}
+
+/** Klatka jazdy: rozglądanie (mysz i strzałki jako przesunięcie względem kierunku jazdy), ruch i postoje. */
+function stepDrive(dt) {
+  const drive = walk.drive;
+  const pressed = (code) => (walk.keys.has(code) ? 1 : 0);
+  // Mysz zmienia walk.bearing między klatkami – różnica względem kierunku jazdy to rozglądanie
+  const turn = pressed("ArrowRight") - pressed("ArrowLeft");
+  const look = angleDelta(walk.bearing - drive.heading) + turn * walkSettings.turnSpeed * dt;
+  const tilt = pressed("ArrowUp") - pressed("ArrowDown");
+  walk.pitch = clamp(walk.pitch + tilt * PITCH_DEG_S * dt, WALK_PITCH.min, WALK_MAX_PITCH);
+  if (!drive.paused && !drive.finished) {
+    if (drive.wait > 0) drive.wait -= dt;
+    else {
+      const target = drive.path.stops[drive.stop];
+      drive.distance = Math.min(drive.distance + (walkSettings.driveSpeed / 3.6) * dt, target.distance);
+      if (drive.distance >= target.distance) {
+        if (drive.stop === drive.path.stops.length - 1) drive.finished = true;
+        else {
+          drive.stop++;
+          drive.wait = walkSettings.stopPause;
+        }
+      }
+    }
+  }
+  const heading = driveHeading(drive.path, drive.distance);
+  if (heading !== null) {
+    const limit = DRIVE_TURN_DEG_S * dt;
+    drive.heading += clamp(angleDelta(heading - drive.heading), -limit, limit);
+  }
+  const { lng, lat } = drive.path.local.toLngLat(drivePointAt(drive.path, drive.distance));
+  walk.lng = lng;
+  walk.lat = lat;
+  walk.bearing = drive.heading + look;
+  placeWalkCamera();
+  updateDriveBar();
+}
+
+const driveStopText = (stop) => `${stop.title}: ${stop.label}`;
+
+/** Pasek jazdy: prędkość, następny przystanek albo postój, pozostała droga; przycisk pauzy. */
+function updateDriveBar() {
+  const drive = walk.drive;
+  const { stops, length } = drive.path;
+  let state;
+  if (drive.finished) state = "Koniec trasy";
+  else if (drive.wait > 0) state = `Postój – ${driveStopText(stops[drive.stop - 1])}`;
+  else state = `Do: ${driveStopText(stops[drive.stop])}`;
+  if (drive.paused) state = `Pauza · ${state}`;
+  const left = routeKm(length - drive.distance);
+  $("drive-info").textContent = `${number(walkSettings.driveSpeed)} km/h · ${state} · do końca ${left}`;
+  $("drive-pause").textContent = drive.paused ? "Jedź dalej" : "Pauza";
+}
+
+function toggleDrivePause() {
+  if (!walk?.drive) return;
+  walk.drive.paused = !walk.drive.paused;
+  updateDriveBar();
+}
+
+function changeDriveSpeed(direction) {
+  setWalkSetting("driveSpeed", walkSettings.driveSpeed + direction * DRIVE_SPEED_STEP);
+  updateDriveBar();
 }
 
 // --- stan danych i inicjalne zasilenie ---

@@ -339,6 +339,10 @@ body { display: flex; flex-direction: column; }
   z-index: 2;
 }
 .walk-bar[hidden] { display: none; }
+/* Jazda trasą: ten sam pasek z elementami jazdy zamiast podpowiedzi spaceru */
+.walk-bar .drive-only, .walk-bar.driving .walk-only { display: none; }
+.walk-bar.driving .drive-only { display: inline-block; }
+#drive-info { font-weight: 600; }
 .walk-bar kbd {
   display: inline-block;
   min-width: 1.4em;

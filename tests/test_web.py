@@ -265,7 +265,7 @@ def test_walk_settings_defaults_lie_in_their_ranges():
     settings = _walk_settings((WEB / "app.js").read_text(encoding="utf-8"))
 
     # Górny kąt wzroku nie jest ustawieniem (stała WALK_MAX_PITCH)
-    assert set(settings) == {"walkSpeed", "runSpeed", "mouseSensitivity", "turnSpeed"}
+    assert set(settings) == {"walkSpeed", "runSpeed", "mouseSensitivity", "turnSpeed", "driveSpeed", "stopPause"}
     for name, setting in settings.items():
         assert setting["min"] <= setting["value"] <= setting["max"], name
         assert setting["step"] > 0, name
@@ -581,3 +581,37 @@ def test_route_panel_matches_route_api_and_draws_route_layer():
     # Kliknięcie mapy i wynik wyszukiwania w trybie trasy dodają punkt
     assert "if (routeMode) return addRoutePoint(event.lngLat);" in script
     assert "addRoutePoint({ lng: result.lon, lat: result.lat }, resultLabel(result));" in script
+
+
+def test_drive_mode_follows_route_result_with_its_own_keys_and_settings():
+    from spacerownik.api.route import LegResponse, RouteResponse
+
+    index = (WEB / "index.html").read_text(encoding="utf-8")
+    script = (WEB / "app.js").read_text(encoding="utf-8")
+    settings = _walk_settings(script)
+    drive = script.split("// --- jazda trasą ---")[1].split("// --- stan danych")[0]
+
+    # Pasek spaceru z elementami jazdy; przycisk jazdy w wyniku panelu Trasa
+    bar = re.search(r'<div id="walk-bar"(.*?)</div>', index, flags=re.DOTALL).group(1)
+    for element_id in ("drive-info", "drive-pause"):
+        assert f'id="{element_id}"' in bar and f'$("{element_id}")' in script, element_id
+    assert 'routeButton("Jedź trasą", () => startDrive(result))' in script
+    # Prędkość i postój w ustawieniach ruchu, w zakresach, zmiana prędkości w ich granicach
+    assert (settings["driveSpeed"]["value"], settings["stopPause"]["value"]) == (50, 3)
+    assert 'setWalkSetting("driveSpeed", ' in drive
+    for name in ("driveSpeed", "stopPause"):
+        assert f"walkSettings.{name}" in drive, name
+    # Jazda czyta tylko pola odpowiedzi /api/route
+    assert set(re.findall(r"\bresult\.(\w+)", drive)) <= set(RouteResponse.model_fields)
+    assert set(re.findall(r"\bleg\.(\w+)", drive)) <= set(LegResponse.model_fields)
+    # Klawisze jazdy nie kolidują z klawiszami spaceru; strzałki spaceru służą w jeździe do rozglądania
+    walk_keys = re.search(r"^const WALK_KEYS = \[(.*?)\];", script, flags=re.MULTILINE).group(1)
+    drive_keys = re.search(r"^const DRIVE_KEYS = \{(.*?)\};", script, flags=re.MULTILINE).group(1)
+    walk_keys, drive_keys = set(re.findall(r'"(\w+)"', walk_keys)), set(re.findall(r"(\w+): -?\d", drive_keys))
+    assert drive_keys == {"Space", "Equal", "NumpadAdd", "Minus", "NumpadSubtract"}
+    assert not drive_keys & walk_keys
+    # Klatka spaceru oddaje jazdę stepDrive; oczy kierowcy niżej niż spacerowicza
+    step = re.search(r"function stepWalk\(now\) \{(.*?)\n\}", script, flags=re.DOTALL).group(1)
+    assert "if (walk.drive) {" in step and "stepDrive(dt);" in step
+    eye = float(re.search(r"^const DRIVER_EYE_M = ([\d.]+);", script, flags=re.MULTILINE).group(1))
+    assert 0 < eye < 1.7
