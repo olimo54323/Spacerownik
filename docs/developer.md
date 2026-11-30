@@ -36,6 +36,9 @@ zmienne środowiskowe mają pierwszeństwo przed plikiem.
 | `SPACEROWNIK_PLAN_DANE_BADAWCZE` | `true` | plan z zasilenia zapisywany jako dane badawcze |
 | `SPACEROWNIK_CACHE_DIR` | `data/cache` | katalog cache WFS zasilenia |
 | `SPACEROWNIK_CITYGML_DIR` | `data/citygml` | katalog paczki LoD1 (pobieranej przy zasileniu, gdy jej brak) albo arkuszy `.gml` |
+| `SPACEROWNIK_OSM_DIR` | `data/osm` | katalog pliku dróg OSM (pobieranego przy zasileniu, gdy go brak; tu trafia też plik dróg z zakładki **Dane**) |
+| `SPACEROWNIK_UPLOAD_DIR` | `data/upload` | katalog planów wgranych w zakładce **Dane** |
+| `SPACEROWNIK_UPLOAD_MAX_MB` | `512` | największy plik wgrywany w zakładce **Dane** (MB) |
 | `SPACEROWNIK_SOURCES` | `sources.toml` | plik konfiguracji źródeł zasilenia |
 | `SPACEROWNIK_WEB_DIR` | `web` | katalog interfejsu serwowanego pod `/`; brak katalogu – aplikacja działa bez interfejsu |
 
@@ -43,7 +46,14 @@ Zasilenie opisuje [Import danych](import.md#7-inicjalne-zasilenie-z-aplikacji).
 
 - `.env` jest w `.gitignore` i w `.dockerignore` – nie trafia do repozytorium ani do obrazu.
 - Paczki LoD1 (`data/citygml/`, ok. 14 MB na powiat) też są w `.gitignore`; pobiera je
-  `spacerownik-import citygml-download` albo zasilenie.
+  `spacerownik-import citygml-download` albo zasilenie. Tak samo plik dróg OSM (`data/osm/`, pobiera go
+  `spacerownik-import osm-download`) i pliki wgrane w zakładce **Dane** (`data/upload/`).
+
+!!! warning "Aplikacja do uruchamiania lokalnie"
+    Spacerownik nie ma logowania ani uprawnień. Import z pliku (`PUT /api/import/file`, do 512 MB) i wyznaczanie
+    tras (kilka sekund obliczeń na żądanie) są dostępne dla każdego, kto dotrze do aplikacji. Nie wystawiaj jej
+    publicznie w internecie (port `APP_PORT` tylko na komputerze albo w zaufanej sieci); publiczne wdrożenie
+    wymagałoby uwierzytelnienia i limitów żądań.
 - Port 5434 zamiast 5432 lub 5433, bo te bywają zajęte przez lokalne instalacje PostgreSQL.
 
 ## 3. Uruchomienie w Dockerze
@@ -91,8 +101,8 @@ pierwszeństwo). Nie ma kroku budowania ani npm: `app.js` to zwykły moduł ES.
 ### Schemat bazy
 
 Skrypt `sql/schema.sql` jest montowany do `docker-entrypoint-initdb.d` i wykonuje się **tylko przy pierwszym starcie
-z pustym wolumenem**. Nową tabelę z końca skryptu można dodać do istniejącej bazy bez utraty danych (przykład
-dla tabel LoD1 i wysokości: [Baza danych](database.md#spacerownikbudynek_wysokosc-wysokosci-budynkow-egib)).
+z pustym wolumenem**. Nową tabelę z końca skryptu można dodać do istniejącej bazy bez utraty danych (polecenie
+dla tabel sieci drogowej, słownika i LoD1: [Baza danych](database.md#uzupenienie-istniejacej-bazy)).
 Po innej zmianie schematu trzeba usunąć wolumen (dane zostaną skasowane):
 
 ```bash
@@ -149,6 +159,7 @@ pytest
 | e2e importu | `e2e` | jak e2e oraz zmiennej `SPACEROWNIK_E2E_IMPORT=1` | pominięte |
 | e2e zasilenia | `e2e` | jak e2e, **pustej bazy** i zmiennej `SPACEROWNIK_E2E_INITIAL=1` | pominięte |
 | e2e mapy | `e2e` | jak e2e; testy API dodatkowo bazy z próbek `tests/data` | testy API pominięte |
+| e2e tras | `e2e` | jak e2e; trasy dodatkowo sieci z próbki `osm_drogi.json`, import dróg z pliku – `SPACEROWNIK_E2E_IMPORT=1` | testy tras pominięte |
 
 Test e2e (Windows PowerShell):
 
@@ -170,9 +181,22 @@ i w kodzie przed testem e2e trzeba przebudować obraz (`--build`), inaczej konte
   `spacerownik-import load powiat-2464`, `spacerownik-import load emuia-2464011` i `spacerownik-import citygml`.
 - Test e2e zasilenia (`tests/e2e/test_initial_import.py`) kładzie próbki do `data/e2e/initial/` pod nazwami
   prawdziwych źródeł i zasila bazę przez `POST /api/import/initial`. Aplikacja musi mieć w `.env`
-  `SPACEROWNIK_CACHE_DIR=data/e2e/initial/cache`, `SPACEROWNIK_PLAN_FILE=data/e2e/initial/plan_ogolny.gml`
-  i `SPACEROWNIK_CITYGML_DIR=data/e2e/initial/citygml` (arkusz LoD1 próbki zamiast pobierania paczki GUGiK),
-  a baza musi być pusta – w praktyce uruchamiany tylko w CI.
+  `SPACEROWNIK_CACHE_DIR=data/e2e/initial/cache`, `SPACEROWNIK_PLAN_FILE=data/e2e/initial/plan_ogolny.gml`,
+  `SPACEROWNIK_CITYGML_DIR=data/e2e/initial/citygml` (arkusz LoD1 próbki zamiast pobierania paczki GUGiK)
+  i `SPACEROWNIK_OSM_DIR=data/e2e/initial/osm` (próbka dróg zamiast zapytania do Overpass), a baza musi być pusta –
+  w praktyce uruchamiany tylko w CI.
+- Test e2e tras (`tests/e2e/test_route.py`) sprawdza na każdej bazie elementy panelu Trasa i paska jazdy oraz
+  `POST /api/route` w OpenAPI, a na sieci z próbki OSM (10 krawędzi i 6 zakazów po zasileniu w CI) – trasę
+  z zakazami skrętu, kolejność przystanków i odpowiedzi 422. Przy `SPACEROWNIK_E2E_IMPORT=1` usuwa drogi z bazy
+  i wgrywa próbkę przez `PUT /api/import/file/osm` (409 przy niepustym zbiorze, 422 trasy bez sieci, import do
+  pustego, trasa po ponownym wczytaniu grafu); kończy z tą samą siecią. Katalog `SPACEROWNIK_OSM_DIR` dostaje prawa
+  zapisu dla wszystkich, bo w Linuksie aplikacja w kontenerze działa jako inny użytkownik niż właściciel katalogu.
+- Trasy mają testy jednostkowe na małych sieciach w pamięci: wyszukiwanie z kierunkami i zakazami skrętu
+  (`tests/test_routing.py`), kolejność przystanków – Held–Karp porównany z przeglądem wszystkich kolejności,
+  wyżarzanie ze stałym ziarnem (`tests/test_stops.py`) – oraz endpoint z grafem próbki OSM podstawionym za cache
+  (`tests/test_route_api.py`, bez bazy). Graf z bazy, ponowne wczytanie po zmianie sieci i kolejność na próbce
+  sprawdzają `tests/test_routing_db.py` i `tests/test_stops_db.py`, a import dróg – `tests/test_osm.py`
+  i `tests/test_osm_db.py`.
 - Test e2e mapy (`tests/e2e/test_map.py`) sprawdza interfejs (strona, pliki z typami treści, MapLibre) na każdej
   bazie, a wyszukiwanie, panel działki, strefę, regulację i kafelki tylko na bazie z próbek: bez działki
   `246401_1.9999.1` i strefy `1POG-1SU` z próbek (pusta baza albo prawdziwe dane) te testy są pomijane. W CI działają
@@ -198,7 +222,9 @@ i w kodzie przed testem e2e trzeba przebudować obraz (`--build`), inaczej konte
   Pilnują też kolorystyki (poprawne wartości domyślne, brak kolorów budynków wpisanych na sztywno, aktualizacja
   warstw), motywu (kolory interfejsu tylko w zmiennych CSS, każda z wartością ciemną), nazwy kroku wysokości
   w banerze zasilenia (`HEIGHTS_STEP` jak w `spacerownik.importers.initial`) i list wartości wyszukiwarki
-  (każda istnieje w `/api/dictionary`).
+  (każda istnieje w `/api/dictionary`). Panel Trasa i jazdę sprawdzają przez zgodność z API tras (pola żądania
+  `RouteRequest`, opcje, limit przystanków, czytane pola odpowiedzi), zakładkę **Dane** – przez zbiory i rozszerzenia
+  z API importu z pliku, a klawisze jazdy – przez rozłączność z klawiszami spaceru.
   Samego renderowania WebGL (widok 3D, bryła działki, spacer) ani sterowania nie testujemy automatycznie – nie ma
   testów JavaScriptu w przeglądarce, więc testy czytają `app.js` jako tekst.
 - `tests/conftest.py` ustawia `SPACEROWNIK_INITIAL_IMPORT=false`: testy uruchamiające `lifespan` nie zasilą bazy,
@@ -209,6 +235,31 @@ i w kodzie przed testem e2e trzeba przebudować obraz (`--build`), inaczej konte
   zgłasza błąd, żeby awaria serwisu bazy nie przeszła niezauważona.
 - Dane w `tests/data/` są **syntetyczne** (obręb 9999, przestrzeń nazw `PL.ZIPPZP.0000`), ale mają strukturę,
   układy i kolejność osi prawdziwych źródeł – patrz [Źródła danych](data-sources.md#7-dane-testowe).
+
+### Pomiar wydajności tras
+
+Na prawdziwej sieci (po imporcie dróg) w kontenerze, bo baza jest w sieci Dockera:
+
+```powershell
+docker compose exec app python -m spacerownik.routing.benchmark --stops 25
+```
+
+Pomiar wczytuje graf z bazy, liczy trasy A* między losowymi punktami w obu metrykach, przeszukania do wielu celów
+(wiersz macierzy przystanków) oraz pełną macierz i kolejność dla 10 i `--stops` przystanków. Punkty losuje stałe
+ziarno (`--seed`), więc kolejne pomiary są porównywalne. Wynik dla Częstochowy (listopad 2026):
+
+| Pomiar | Wynik |
+|---|---|
+| graf | 13 898 krawędzi przejezdnych, 24 890 łuków, 11 495 węzłów; wczytanie 0,38 s |
+| trasa A*, metryka długości | mediana 7 ms, najdłużej 46 ms |
+| trasa A*, metryka czasu | mediana 36 ms, najdłużej 105 ms |
+| przeszukanie do 25 celów | mediana 152 ms |
+| 10 przystanków | macierz 1,38 s, Held–Karp 0,01 s |
+| 25 przystanków | macierz 4,46 s, wyżarzanie 0,17 s |
+
+Czas wyznaczania trasy z przystankami to prawie w całości macierz (jedno przeszukanie z każdego punktu); rośnie
+liniowo z liczbą przystanków. Stąd limit 25 przystanków (`MAX_STOPS` w `spacerownik.routing.stops`, ok. 5 s
+na żądanie) i jedno wyznaczanie naraz (`POST /api/route` zwraca 409 przy trwającym).
 
 ## 6. Lint i formatowanie
 
@@ -252,6 +303,13 @@ Referencja API jest generowana z docstringów modułów w `src/`.
   więc przed każdym ustawieniem trzeba wyzerować tę wysokość (`setCenterElevation(0)`). Od pochylenia 89,25°
   MapLibre stawia środek mapy 10 km przed kamerą i widok się rozpada, dlatego górny kąt wzroku to stała
   `WALK_MAX_PITCH = 89`, a nie ustawienie użytkownika.
+- **Trasy** są w `spacerownik.routing` (bez FastAPI): `graph` – graf łuków z zakazami skrętu i cache grafu
+  w pamięci procesu, `search` – przyciąganie punktów i A*/Dijkstra, `stops` – macierz kosztów i kolejność
+  przystanków; endpoint w `spacerownik.api.route`. Graf trzyma `GraphCache` w `app.state`, wczytywany przy pierwszym
+  wyznaczaniu trasy i po zmianie sygnatury sieci w bazie.
+- **Jazda trasą** to tryb spaceru z obiektem `walk.drive`: `stepWalk` oddaje wtedy klatkę `stepDrive`, który
+  przesuwa kamerę wzdłuż trasy zamiast klawiszami. Nowe klawisze jazdy (`DRIVE_KEYS`) nie mogą się pokrywać
+  z `WALK_KEYS` – pilnuje tego test.
 
 ## 9. Zapis w przeglądarce
 
@@ -264,7 +322,8 @@ wszystko do wartości domyślnych.
 | `spacerownik.view3d`, `spacerownik.envelope`, `spacerownik.heightExcess` | przełączniki widoku 3D, bryły dopuszczalnej zabudowy i przekroczeń wysokości |
 | `spacerownik.searchTab` | ostatnia zakładka wyszukiwarki |
 | `spacerownik.settingsTab` | ostatnia zakładka okna ustawień |
-| `spacerownik.walkSettings` | ustawienia ruchu spaceru: `walkSpeed`, `runSpeed`, `mouseSensitivity`, `turnSpeed` |
+| `spacerownik.walkSettings` | ustawienia ruchu: spaceru `walkSpeed`, `runSpeed`, `mouseSensitivity`, `turnSpeed` i jazdy trasą `driveSpeed`, `stopPause` |
+| `spacerownik.route` | punkty trasy (`points`: `lng`, `lat`, `label`) i opcje `zakonczenie`, `metryka`, `optymalizuj` |
 | `spacerownik.generalSettings` | przełączniki `showResearchInfo`, `showMinimap`, `walkCollision` i motyw `theme` (`system`, `light`, `dark`) |
 | `spacerownik.colorSettings` | kolorystyka: kolory `#rrggbb` i krycie 0–1 według `COLOR_SETTINGS` |
 | `spacerownik.walkPlace` | miejsce ostatniego spaceru: `lng`, `lat`, `bearing`, `pitch` |

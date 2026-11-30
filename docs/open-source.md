@@ -68,6 +68,7 @@ PostGIS działa jako osobny serwer bazy w kontenerze; aplikacja łączy się z n
 | Dane | Zastosowanie | Warunki |
 |---|---|---|
 | [OpenStreetMap](https://www.openstreetmap.org/copyright) | podkład mapy (kafelki `tile.openstreetmap.org`) | ODbL 1.0, wymagana atrybucja „© OpenStreetMap contributors” (pokazywana na mapie); kafelki według [zasad użycia](https://operations.osmfoundation.org/policies/tiles/) – przy większym ruchu własny serwer kafelków |
+| [OpenStreetMap](https://www.openstreetmap.org/copyright) przez [Overpass API](https://wiki.openstreetmap.org/wiki/Overpass_API) | sieć drogowa tras samochodowych (drogi, kierunki, prędkości, zakazy skrętu) | ODbL 1.0, ta sama atrybucja; baza z danych OSM udostępniana dalej musi być na ODbL. Publiczny serwer Overpass jest wspólny: jedno zapytanie o miasto, bez częstego ponawiania; plik dróg nie trafia do repozytorium |
 | WFS EGiB powiatu częstochowskiego | działki i budynki | publiczna usługa powiatu; dane bez danych osobowych |
 | WFS EMUiA gminy Częstochowa | punkty adresowe i miejscowości | publiczna usługa gminy; adresy bez danych osobowych |
 | Plan ogólny gminy Częstochowa | strefy i regulacje | plan nieobowiązujący – wyłącznie dane badawcze |

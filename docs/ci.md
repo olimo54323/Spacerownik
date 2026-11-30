@@ -27,16 +27,16 @@ jest powtarzalny i nie obciąża cudzych serwerów.
 
 Uruchamiane po udanym `lint-test`:
 
-1. Plik `.env` z hasłem testowym oraz katalogami cache, planu i LoD1 zasilenia (`SPACEROWNIK_CACHE_DIR`,
-   `SPACEROWNIK_PLAN_FILE`, `SPACEROWNIK_CITYGML_DIR` w `data/e2e/initial/`); dzięki arkuszowi próbki w katalogu
-   LoD1 zasilenie nie pobiera paczki GUGiK z adresu w `sources.toml`.
+1. Plik `.env` z hasłem testowym oraz katalogami cache, planu, LoD1 i dróg OSM zasilenia (`SPACEROWNIK_CACHE_DIR`,
+   `SPACEROWNIK_PLAN_FILE`, `SPACEROWNIK_CITYGML_DIR`, `SPACEROWNIK_OSM_DIR` w `data/e2e/initial/`); dzięki arkuszowi
+   i plikowi dróg próbek zasilenie nie pobiera paczki GUGiK ani nie pyta serwera Overpass.
 2. `mkdir -p data` – katalog podmontowany w kontenerze aplikacji; utworzony przez Dockera należałby do roota
    i test nie mógłby zapisać w nim próbek.
 3. `docker compose up -d --build --wait` – obraz aplikacji z `Dockerfile` i baza, z oczekiwaniem na healthcheck.
 4. „Test e2e zasilenia”: `pytest tests/e2e/test_initial_import.py -v` z `SPACEROWNIK_E2E_INITIAL=1` – próbki
-   w cache pod nazwami prawdziwych źródeł i arkusz LoD1, `POST /api/import/initial` na pustej bazie, oczekiwanie na
-   stan `done` z krokami warstw, LoD1, wysokości i planu, drugi start odrzucony (409), wynik (także wysokości według
-   źródła) sprawdzany w bazie. Krok jest przed pozostałymi testami e2e, bo zasilenie
+   w cache pod nazwami prawdziwych źródeł, arkusz LoD1 i plik dróg OSM, `POST /api/import/initial` na pustej bazie,
+   oczekiwanie na stan `done` z krokami warstw, LoD1, wysokości, dróg i planu, drugi start odrzucony (409), wynik
+   (także wysokości według źródła i sieć drogowa) sprawdzany w bazie. Krok jest przed pozostałymi testami e2e, bo zasilenie
    wymaga pustej bazy, a test importu podmienia tabele.
 5. `pytest -m e2e -v` z `SPACEROWNIK_E2E_URL=http://localhost:8000` i `SPACEROWNIK_E2E_IMPORT=1`:
     - aplikacja: `/api/health` (z oczekiwaniem na start), `/openapi.json` i `/docs`;
@@ -51,7 +51,12 @@ Uruchamiane po udanym `lint-test`:
       oraz słownik rodzajów budynków KŚT (lista, wyszukiwanie po rodzaju, nazwa w panelu) – na próbkach w bazie
       (po zasileniu i imporcie), bez zmian w konfiguracji joba; tryb spaceru (elementy spaceru, okno ustawień
       z zakładkami i przełącznikami, mini-mapa, stały górny kąt wzroku), kolorystyka, ciemny motyw i baner
-      zasilenia w serwowanych plikach.
+      zasilenia w serwowanych plikach;
+    - trasy (`tests/e2e/test_route.py`): elementy panelu Trasa i paska jazdy, `POST /api/route` na sieci z próbki
+      OSM (zakazy skrętu, kolejność przystanków, odpowiedzi 422) oraz import dróg z pliku przez
+      `PUT /api/import/file/osm` (409 przy niepustym zbiorze, import do pustego po usunięciu dróg, trasa po
+      ponownym wczytaniu grafu). Test nadaje katalogowi dróg prawa zapisu dla wszystkich, bo aplikacja w kontenerze
+      działa jako inny użytkownik niż właściciel katalogu na runnerze.
 6. Przy błędzie logi kontenerów, na końcu zawsze `docker compose down -v`.
 
 ## Dokumentacja (`docs.yml`)

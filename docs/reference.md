@@ -15,6 +15,18 @@ Opis endpointów HTTP jest w [Opisie API](api.md).
 
 ::: spacerownik.api.map
 
+::: spacerownik.api.route
+
+## Trasy samochodowe
+
+::: spacerownik.routing.graph
+
+::: spacerownik.routing.search
+
+::: spacerownik.routing.stops
+
+::: spacerownik.routing.benchmark
+
 ## Zapytania mapy
 
 ::: spacerownik.queries
@@ -74,6 +86,8 @@ Opis endpointów HTTP jest w [Opisie API](api.md).
 ::: spacerownik.importers.plan
 
 ::: spacerownik.importers.citygml
+
+::: spacerownik.importers.osm
 
 ## Importery: zapis do bazy i wiersz poleceń
 
