@@ -36,22 +36,36 @@ const BUILDING_3D_LAYER = "budynki-3d";
 const PITCH_3D = 55;
 // Wysokość budynku bez przeliczonej wysokości, jak DEFAULT_HEIGHT_M w spacerownik.db.heights
 const FALLBACK_HEIGHT_M = 3;
-const BUILDING_3D_COLORS = { lod1: "#9c7b62", domyslna: "#e08a3c" };
-const BUILDING_3D_NO_HEIGHT_COLOR = "#a0a0a0";
-const SELECTED_COLOR = "#d1495b";
 const VIEW_3D_KEY = "spacerownik.view3d";
+
+// Kolorystyka (okno Ustawienia, zakładka Kolorystyka): kolory (#rrggbb) i krycie (0–1) budynków, wyboru i bryły
+// dopuszczalnej zabudowy; wartość domyślna, zapamiętywane w przeglądarce. Przekroczenia w fiolecie, żeby nie mylić
+// ich z kolorem wyboru
+const COLOR_SETTINGS = {
+  building: { label: "Budynki 2D", type: "color", value: "#9c7b62" },
+  buildingOpacity: { label: "Budynki 2D – krycie", type: "opacity", value: 0.6 },
+  lod1: { label: "Bryły 3D – wysokość z LoD1", type: "color", value: "#9c7b62" },
+  domyslna: { label: "Bryły 3D – wysokość szacowana", type: "color", value: "#e08a3c" },
+  noHeight: { label: "Bryły 3D – brak wysokości", type: "color", value: "#a0a0a0" },
+  building3dOpacity: { label: "Bryły 3D – krycie", type: "opacity", value: 0.85 },
+  excess: { label: "Przekroczenia – ponad limit", type: "color", value: "#8e44ad" },
+  withinLimit: { label: "Przekroczenia – w limicie", type: "color", value: "#5b9b6b" },
+  notAssessed: { label: "Przekroczenia – bez oceny", type: "color", value: "#bdbdbd" },
+  selected: { label: "Wybrany obiekt", type: "color", value: "#d1495b" },
+  envelope: { label: "Bryła dopuszczalnej zabudowy", type: "color", value: "#2f7dd1" },
+  envelopeOpacity: { label: "Bryła dopuszczalnej zabudowy – krycie", type: "opacity", value: 0.25 },
+};
+const COLOR_SETTINGS_KEY = "spacerownik.colorSettings";
+const HEX_COLOR = /^#[0-9a-f]{6}$/i;
 
 // Bryła dopuszczalnej zabudowy (/api/parcel/envelope): części wybranej działki w strefach wyciągnięte do limitu
 // wysokości strefy; tylko w widoku 3D, gdy włączony przełącznik
 const ENVELOPE_LAYERS = ["bryla-3d", "bryla-line"];
-const ENVELOPE_COLOR = "#2f7dd1";
 const ENVELOPE_KEY = "spacerownik.envelope";
 const EMPTY_COLLECTION = { type: "FeatureCollection", features: [] };
 
 // Przekroczenia wysokości: budynki w 2D i 3D w kolorze stanu z atrybutu kafelka przekroczona_wysokosc
-// (wysokość budynku wobec limitu strefy w jego punkcie wewnętrznym); fiolet, żeby nie mylić z kolorem wyboru
-const BUILDING_COLOR = "#9c7b62";
-const EXCESS_COLORS = { przekroczona: "#8e44ad", zgodna: "#5b9b6b", brak: "#bdbdbd" };
+// (wysokość budynku wobec limitu strefy w jego punkcie wewnętrznym); kolory w COLOR_SETTINGS
 const EXCESS_KEY = "spacerownik.heightExcess";
 
 // Tryb spaceru: kamera na wysokości oczu nad punktem, ruch klawiszami i obrót myszą (rozpoznanie E7.0).
@@ -284,16 +298,16 @@ function excessColor() {
   return [
     "case",
     ["==", ["get", "przekroczona_wysokosc"], true],
-    EXCESS_COLORS.przekroczona,
+    colors.excess,
     ["==", ["get", "przekroczona_wysokosc"], false],
-    EXCESS_COLORS.zgodna,
-    EXCESS_COLORS.brak,
+    colors.withinLimit,
+    colors.notAssessed,
   ];
 }
 
-/** Kolor płaskiego budynku: stały albo według przekroczenia wysokości. */
+/** Kolor płaskiego budynku: z ustawień albo według przekroczenia wysokości. */
 function buildingColor() {
-  return excessOn ? excessColor() : BUILDING_COLOR;
+  return excessOn ? excessColor() : colors.building;
 }
 
 /** Kolor bryły według źródła wysokości albo przekroczenia; wybrany budynek (panel) w kolorze podświetlenia. */
@@ -301,18 +315,10 @@ function building3dColor(selectedId) {
   return [
     "case",
     ["==", ["get", "id_budynku"], selectedId ?? ""],
-    SELECTED_COLOR,
+    colors.selected,
     excessOn
       ? excessColor()
-      : [
-          "match",
-          ["get", "zrodlo_wysokosci"],
-          "lod1",
-          BUILDING_3D_COLORS.lod1,
-          "domyslna",
-          BUILDING_3D_COLORS.domyslna,
-          BUILDING_3D_NO_HEIGHT_COLOR,
-        ],
+      : ["match", ["get", "zrodlo_wysokosci"], "lod1", colors.lod1, "domyslna", colors.domyslna, colors.noHeight],
   ];
 }
 
@@ -370,7 +376,7 @@ function createMap() {
           type: "fill",
           source: "budynki",
           "source-layer": "budynki",
-          paint: { "fill-color": buildingColor(), "fill-opacity": 0.6 },
+          paint: { "fill-color": buildingColor(), "fill-opacity": colors.buildingOpacity },
         },
         {
           id: "budynki-line",
@@ -390,7 +396,7 @@ function createMap() {
             "fill-extrusion-color": building3dColor(null),
             "fill-extrusion-height": ["coalesce", ["get", "wysokosc"], FALLBACK_HEIGHT_M],
             "fill-extrusion-base": 0,
-            "fill-extrusion-opacity": 0.85,
+            "fill-extrusion-opacity": colors.building3dOpacity,
           },
         },
         {
@@ -401,10 +407,10 @@ function createMap() {
           filter: ["==", ["typeof", ["get", "wysokosc_m"]], "number"],
           layout: { visibility: "none" },
           paint: {
-            "fill-extrusion-color": ENVELOPE_COLOR,
+            "fill-extrusion-color": colors.envelope,
             "fill-extrusion-height": ["get", "wysokosc_m"],
             "fill-extrusion-base": 0,
-            "fill-extrusion-opacity": 0.25,
+            "fill-extrusion-opacity": colors.envelopeOpacity,
           },
         },
         {
@@ -412,19 +418,19 @@ function createMap() {
           type: "line",
           source: "bryla",
           layout: { visibility: "none" },
-          paint: { "line-color": ENVELOPE_COLOR, "line-width": 2, "line-dasharray": [2, 1] },
+          paint: { "line-color": colors.envelope, "line-width": 2, "line-dasharray": [2, 1] },
         },
         {
           id: "wybor-fill",
           type: "fill",
           source: "wybor",
-          paint: { "fill-color": "#d1495b", "fill-opacity": 0.15 },
+          paint: { "fill-color": colors.selected, "fill-opacity": 0.15 },
         },
         {
           id: "wybor-line",
           type: "line",
           source: "wybor",
-          paint: { "line-color": "#d1495b", "line-width": 3 },
+          paint: { "line-color": colors.selected, "line-width": 3 },
         },
       ],
     },
@@ -493,18 +499,18 @@ function applyBuildingView() {
   const entries = [
     ...(excessOn
       ? [
-          [EXCESS_COLORS.przekroczona, "wysokość ponad limit strefy"],
-          [EXCESS_COLORS.zgodna, "wysokość w limicie strefy"],
-          [EXCESS_COLORS.brak, "bez oceny (brak strefy, limitu albo wysokości)"],
+          [colors.excess, "wysokość ponad limit strefy"],
+          [colors.withinLimit, "wysokość w limicie strefy"],
+          [colors.notAssessed, "bez oceny (brak strefy, limitu albo wysokości)"],
         ]
       : view3d
         ? [
-            [BUILDING_3D_COLORS.lod1, `z ${HEIGHT_SOURCES.lod1}`],
-            [BUILDING_3D_COLORS.domyslna, HEIGHT_SOURCES.domyslna],
-            [BUILDING_3D_NO_HEIGHT_COLOR, `brak wysokości (${FALLBACK_HEIGHT_M} m)`],
+            [colors.lod1, `z ${HEIGHT_SOURCES.lod1}`],
+            [colors.domyslna, HEIGHT_SOURCES.domyslna],
+            [colors.noHeight, `brak wysokości (${FALLBACK_HEIGHT_M} m)`],
           ]
         : []),
-    ...(view3d ? [[ENVELOPE_COLOR, "bryła dopuszczalnej zabudowy działki (limit wysokości strefy)"]] : []),
+    ...(view3d ? [[colors.envelope, "bryła dopuszczalnej zabudowy działki (limit wysokości strefy)"]] : []),
   ];
   $("height-legend").replaceChildren(
     ...entries.map(([color, label]) => el("li", {}, el("span", { class: "swatch", style: `background:${color}` }), label)),
@@ -604,6 +610,41 @@ function loadGeneralSettings() {
 
 let generalSettings = loadGeneralSettings();
 
+/** Kolorystyka z przeglądarki: kolor w formacie #rrggbb, krycie przycięte do 0–1; zła albo brak wartości – domyślna. */
+function loadColorSettings() {
+  const stored = storedObject(COLOR_SETTINGS_KEY);
+  return Object.fromEntries(
+    Object.entries(COLOR_SETTINGS).map(([name, setting]) => {
+      const value = stored[name];
+      if (setting.type === "color") return [name, HEX_COLOR.test(value) ? value : setting.value];
+      const number = Number(value);
+      return [name, value != null && Number.isFinite(number) ? clamp(number, 0, 1) : setting.value];
+    }),
+  );
+}
+
+let colors = loadColorSettings();
+
+/** Stosuje kolorystykę na mapie, w legendzie i na mini-mapie (zmiana działa od razu, bez przeładowania). */
+function applyColors() {
+  map.setPaintProperty("budynki-fill", "fill-opacity", colors.buildingOpacity);
+  map.setPaintProperty(BUILDING_3D_LAYER, "fill-extrusion-opacity", colors.building3dOpacity);
+  map.setPaintProperty("bryla-3d", "fill-extrusion-color", colors.envelope);
+  map.setPaintProperty("bryla-3d", "fill-extrusion-opacity", colors.envelopeOpacity);
+  map.setPaintProperty("bryla-line", "line-color", colors.envelope);
+  map.setPaintProperty("wybor-fill", "fill-color", colors.selected);
+  map.setPaintProperty("wybor-line", "line-color", colors.selected);
+  // Kolory budynków 2D i 3D oraz legenda
+  applyBuildingView();
+  minimap?.setPaintProperty("budynki-fill", "fill-color", colors.building);
+}
+
+function setColorSetting(name, value) {
+  colors[name] = value;
+  localStorage.setItem(COLOR_SETTINGS_KEY, JSON.stringify(colors));
+  applyColors();
+}
+
 /** Stosuje ustawienia ogólne: informację o danych badawczych (baner i ramki w panelach) ukrywa klasa na body. */
 function applyGeneralSettings() {
   document.body.classList.toggle("hide-research", !generalSettings.showResearchInfo);
@@ -699,7 +740,7 @@ function createMinimap() {
           type: "fill",
           source: "budynki",
           "source-layer": "budynki",
-          paint: { "fill-color": BUILDING_COLOR, "fill-opacity": 0.7 },
+          paint: { "fill-color": colors.building, "fill-opacity": 0.7 },
         },
       ],
     },
@@ -1137,11 +1178,47 @@ function renderWalkSettings() {
   $("settings-walk").replaceChildren(...Object.entries(WALK_SETTINGS).map(([name, setting]) => settingRow(name, setting)));
 }
 
+/** Wiersz kolorystyki: próbnik koloru albo suwak krycia w procentach z polem liczbowym. */
+function colorRow(name, setting) {
+  const id = `color-${name}`;
+  const label = el("label", { for: id }, setting.label);
+  if (setting.type === "color") {
+    const picker = el("input", { type: "color", id, value: colors[name] });
+    picker.addEventListener("input", () => setColorSetting(name, picker.value));
+    return el("div", { class: "setting color" }, label, picker);
+  }
+  const attrs = { min: 0, max: 100, step: 5, value: Math.round(colors[name] * 100) };
+  const range = el("input", { type: "range", id, ...attrs });
+  const number = el("input", { type: "number", "aria-label": setting.label, ...attrs });
+  const update = (source, other) => {
+    setColorSetting(name, clamp(Number(source.value) || 0, 0, 100) / 100);
+    other.value = Math.round(colors[name] * 100);
+  };
+  range.addEventListener("input", () => update(range, number));
+  number.addEventListener("change", () => {
+    update(number, range);
+    number.value = Math.round(colors[name] * 100);
+  });
+  return el("div", { class: "setting" }, label, range, number, el("span", { class: "unit" }, "%"));
+}
+
+function renderColorSettings() {
+  $("settings-colors").replaceChildren(...Object.entries(COLOR_SETTINGS).map(([name, setting]) => colorRow(name, setting)));
+}
+
 /** Okno ustawień (element dialog): przycisk z kołem zębatym w pasku, zakładki, Esc i kliknięcie w tło zamykają. */
 function setupSettings() {
   const dialog = $("settings");
   applyGeneralSettings();
   renderWalkSettings();
+  renderColorSettings();
+  // Przywraca kolorystykę domyślną (zakładka Kolorystyka)
+  $("colors-reset").addEventListener("click", () => {
+    colors = Object.fromEntries(Object.entries(COLOR_SETTINGS).map(([name, setting]) => [name, setting.value]));
+    localStorage.setItem(COLOR_SETTINGS_KEY, JSON.stringify(colors));
+    applyColors();
+    renderColorSettings();
+  });
   selectSettingsTab(localStorage.getItem(SETTINGS_TAB_KEY));
   $("settings-open").addEventListener("click", () => dialog.showModal());
   $("settings-close").addEventListener("click", () => dialog.close());

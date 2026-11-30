@@ -126,6 +126,47 @@ def test_building_kind_shown_with_kst_name_and_searchable_by_kind():
         assert name in {d.value for d in Dictionary}, name
 
 
+def _color_settings(script: str) -> dict[str, tuple[str, str]]:
+    """Kolorystyka z COLOR_SETTINGS w app.js: nazwa → (rodzaj, wartość domyślna)."""
+    block = re.search(r"const COLOR_SETTINGS = \{(.*?)\n\};", script, flags=re.DOTALL).group(1)
+    pattern = r'(\w+): \{ label: "[^"]+", type: "(color|opacity)", value: ("#[0-9a-fA-F]+"|[\d.]+) \}'
+    return {name: (kind, value.strip('"')) for name, kind, value in re.findall(pattern, block)}
+
+
+def test_color_settings_defaults_are_valid_and_replace_fixed_colors():
+    script = (WEB / "app.js").read_text(encoding="utf-8")
+    settings = _color_settings(script)
+
+    assert len(settings) == script.split("const COLOR_SETTINGS = {")[1].split("\n};")[0].count(" label: ")
+    for name, (kind, value) in settings.items():
+        if kind == "color":
+            assert re.fullmatch(r"#[0-9a-f]{6}", value), name
+        else:
+            assert 0 <= float(value) <= 1, name
+    # Kolory budynków, wyboru i bryły pochodzą z ustawień, a nie ze stałych w stylu i legendzie
+    for old in ("BUILDING_COLOR", "BUILDING_3D_COLORS", "SELECTED_COLOR", "ENVELOPE_COLOR", "EXCESS_COLORS"):
+        assert old not in script, old
+    used = set(re.findall(r"\bcolors\.(\w+)", script))
+    assert used == set(settings)
+
+
+def test_color_settings_tab_is_stored_and_applied_to_map_and_minimap():
+    index = (WEB / "index.html").read_text(encoding="utf-8")
+    script = (WEB / "app.js").read_text(encoding="utf-8")
+
+    colors_tab = re.search(r'<section data-panel="kolorystyka"(.*?)</section>', index, flags=re.DOTALL).group(1)
+    for element_id in ("settings-colors", "colors-reset"):
+        assert f'id="{element_id}"' in colors_tab and f'$("{element_id}")' in script, element_id
+    assert 'const COLOR_SETTINGS_KEY = "spacerownik.colorSettings";' in script
+    assert "localStorage.setItem(COLOR_SETTINGS_KEY" in script and "storedObject(COLOR_SETTINGS_KEY)" in script
+    # Zmiana działa od razu: warstwy przez setPaintProperty, budynki i legenda przez applyBuildingView, mini-mapa też
+    apply = re.search(r"function applyColors\(\) \{(.*?)\n\}", script, flags=re.DOTALL).group(1)
+    for layer in ("budynki-fill", "BUILDING_3D_LAYER", "bryla-3d", "bryla-line", "wybor-fill", "wybor-line"):
+        assert re.search(rf'map\.setPaintProperty\("?{layer}"?,', apply), layer
+    assert "applyBuildingView();" in apply
+    assert 'minimap?.setPaintProperty("budynki-fill", "fill-color", colors.building)' in apply
+
+
 def test_3d_building_layer_reads_attributes_present_in_building_tiles():
     script = (WEB / "app.js").read_text(encoding="utf-8")
     # Nazwa atrybutu to alias (… AS wysokosc) albo nazwa kolumny (t.rodzaj)

@@ -342,6 +342,9 @@ body.hide-research .warning.research { display: none; }
 .settings .setting input[type="range"] { grid-area: range; width: 100%; }
 .settings .setting input[type="number"] { grid-area: number; width: 100%; padding: 2px 4px; font: inherit; border: 1px solid var(--line); border-radius: 4px; }
 .settings .setting .unit { grid-area: unit; color: var(--muted); }
+/* Wiersz koloru: etykieta i próbnik w jednej linii */
+.settings .setting.color { grid-template-columns: 1fr 48px; grid-template-areas: "label picker"; }
+.settings .setting input[type="color"] { grid-area: picker; width: 48px; height: 24px; padding: 0 2px; border: 1px solid var(--line); border-radius: 4px; background: #fff; cursor: pointer; }
 .settings-actions { display: flex; gap: 8px; margin: 10px 0 2px; }
 .settings-actions button {
   font: inherit;
