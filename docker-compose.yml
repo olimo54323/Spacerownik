@@ -2,6 +2,9 @@
 services:
   app:
     container_name: spacerownik-app
+    # Gotowy obraz z wydania (docker compose pull) albo zbudowany z kodu w repozytorium (docker compose up --build);
+    # SPACEROWNIK_VERSION w .env wybiera wydanie, np. 1.0.0
+    image: ghcr.io/olimo54323/spacerownik:${SPACEROWNIK_VERSION:-latest}
     build: .
     environment:
       # Wewnątrz sieci Dockera baza to host "db" na porcie 5432 (5434 jest tylko na komputerze)

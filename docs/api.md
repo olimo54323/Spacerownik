@@ -81,7 +81,7 @@ curl -i http://localhost:8000/api/health
 HTTP/1.1 200 OK
 content-type: application/json
 
-{"status":"ok","database":"ok","postgis":"3.7.0","wersja":"0.1.0"}
+{"status":"ok","database":"ok","postgis":"3.7.0","wersja":"1.0.0"}
 ```
 
 Przy zatrzymanej bazie:
@@ -90,7 +90,7 @@ Przy zatrzymanej bazie:
 HTTP/1.1 503 Service Unavailable
 content-type: application/json
 
-{"status":"error","database":"unavailable","postgis":null,"wersja":"0.1.0"}
+{"status":"error","database":"unavailable","postgis":null,"wersja":"1.0.0"}
 ```
 
 ### POST /api/import/initial

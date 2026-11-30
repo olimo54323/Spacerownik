@@ -20,7 +20,9 @@ class Settings(BaseSettings):
     # extra="ignore": .env może zawierać klucze innych narzędzi, których tu nie opisujemy
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
-    postgres_host: str = "localhost"
+    # 127.0.0.1, a nie localhost: docker-compose.yml publikuje port bazy tylko na IPv4, a Windows rozwiązuje localhost
+    # najpierw do ::1 i na odrzuconym połączeniu traci ok. 2 s (dłużej niż czeka /api/health)
+    postgres_host: str = "127.0.0.1"
     # 5434, bo 5432 i 5433 bywają zajęte przez lokalne instalacje PostgreSQL
     postgres_port: int = 5434
     postgres_db: str = "spacerownik"

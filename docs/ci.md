@@ -6,6 +6,7 @@ Workflowy są w katalogu `.github/workflows/`. Stan przebiegów: zakładka **Act
 |---|---|---|---|
 | CI | `ci.yml` | push i pull request do `main`, ręcznie | lint i formatowanie (ruff), schemat bazy, testy pytest z bazą PostGIS, test e2e aplikacji w Docker Compose |
 | Dokumentacja | `docs.yml` | push do `main` ze zmianą w `docs/`, `src/`, `zensical.toml`, `pyproject.toml` lub `.github/workflows/docs.yml`, ręcznie | eksport `openapi.json`, strona Zensical (markdown + referencja API z docstringów), publikacja na GitHub Pages |
+| Wydanie | `release.yml` | push tagu `v*` | sprawdzenie tagu z wersją, obraz aplikacji w GitHub Container Registry, GitHub Release z notatkami z `CHANGELOG.md` |
 
 Testy nie pobierają danych z publicznych usług: korzystają z syntetycznych próbek w `tests/data/`, więc przebieg
 jest powtarzalny i nie obciąża cudzych serwerów.
@@ -78,6 +79,27 @@ workflow od nowa (**Actions → Dokumentacja → Run workflow**).
 Uprawnienia workflowu: `contents: read`, `pages: write`, `id-token: write`. Jednocześnie trwa najwyżej jedna
 publikacja (`concurrency: pages`).
 
+## Wydanie (`release.yml`)
+
+Uruchamia się po wypchnięciu tagu `v*` (np. `v1.0.0`); kolejność kroków w wydaniu wersji opisuje
+[Instrukcja programisty](developer.md#9-wydanie-wersji).
+
+1. „Wersja i notatki wydania”: `.github/scripts/release_notes.py` sprawdza, że tag to `v` + `version`
+   z `pyproject.toml`, i wypisuje sekcję tej wersji z `CHANGELOG.md` do `release-notes.md`. Przy niezgodności
+   albo braku sekcji workflow kończy się błędem, zanim cokolwiek opublikuje (tę samą zgodność sprawdza
+   `tests/test_release.py` w CI na `main`).
+2. „Obraz Dockera”: `docker build` z `Dockerfile` z etykietami `org.opencontainers.image.source` (łączy pakiet
+   z repozytorium) i `org.opencontainers.image.version`, wypchnięcie do `ghcr.io/<właściciel>/spacerownik`
+   z tagiem wersji i `latest`. Logowanie tokenem workflowu, bez dodatkowych akcji.
+3. „GitHub Release”: `gh release create` z tytułem `Spacerownik <wersja>` i notatkami z kroku 1. Obraz powstaje
+   wcześniej, więc nieudane budowanie nie zostawia wydania bez obrazu.
+
+Uprawnienia workflowu: `contents: write` (wydanie), `packages: write` (rejestr obrazów). Powiadomienia e-mail
+o wydaniach wysyła GitHub obserwującym repozytorium z opcją **Watch → Custom → Releases**.
+
+Po pierwszym wydaniu pakiet `spacerownik` w rejestrze jest prywatny; publiczny obraz (pobieranie bez logowania)
+wymaga jednorazowej zmiany widoczności w ustawieniach pakietu (**Package settings → Change visibility**).
+
 ## Konfiguracja jednorazowa
 
 ### GitHub Pages
@@ -91,9 +113,5 @@ strona jest pod adresem `https://<użytkownik>.github.io/<repozytorium>/`, tu
 ```markdown
 [![CI](https://github.com/olimo54323/Spacerownik/actions/workflows/ci.yml/badge.svg)](https://github.com/olimo54323/Spacerownik/actions/workflows/ci.yml)
 [![Dokumentacja](https://github.com/olimo54323/Spacerownik/actions/workflows/docs.yml/badge.svg)](https://olimo54323.github.io/Spacerownik/)
+[![Wydanie](https://img.shields.io/github/v/release/olimo54323/Spacerownik)](https://github.com/olimo54323/Spacerownik/releases)
 ```
-
-## Planowane
-
-- Wydanie po tagu `v*` (GitHub Release z notatkami) z powiadomieniem e-mail.
-- Budowanie obrazu Dockera i publikacja w rejestrze obrazów GitHuba.

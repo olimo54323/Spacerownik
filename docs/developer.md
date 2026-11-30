@@ -29,7 +29,7 @@ zmienne środowiskowe mają pierwszeństwo przed plikiem.
 | `POSTGRES_DB` | `spacerownik` | nazwa bazy |
 | `POSTGRES_USER` | `spacerownik` | użytkownik bazy |
 | `POSTGRES_PORT` | `5434` | port bazy na komputerze (w sieci Dockera zawsze 5432) |
-| `POSTGRES_HOST` | `localhost` | host bazy dla aplikacji uruchomionej poza Dockerem |
+| `POSTGRES_HOST` | `127.0.0.1` | host bazy dla aplikacji i testów uruchomionych poza Dockerem; nie `localhost` – patrz niżej |
 | `APP_PORT` | `8000` | port aplikacji na komputerze |
 | `APP_HOST` | `127.0.0.1` | adres, na którym Docker publikuje port aplikacji; `0.0.0.0` – dostęp z innych komputerów w sieci |
 | `SPACEROWNIK_INITIAL_IMPORT` | `false` | inicjalne zasilenie pustej bazy przy starcie aplikacji |
@@ -68,15 +68,24 @@ docker compose ps
 | Kontener | Usługa | Adres na komputerze |
 |---|---|---|
 | `spacerownik-app` | aplikacja FastAPI (uvicorn) | <http://localhost:8000> |
-| `spacerownik-db` | PostgreSQL + PostGIS | `localhost:5434` |
+| `spacerownik-db` | PostgreSQL + PostGIS | `127.0.0.1:5434` |
 
 Aplikacja startuje dopiero, gdy baza przejdzie healthcheck. Sprawdzenie:
 
 ```bash
-curl http://localhost:8000/api/health
+curl http://127.0.0.1:8000/api/health
 ```
 
-Odpowiedź `{"status":"ok","database":"ok","postgis":"3.7.0","wersja":"0.1.0"}` oznacza działającą aplikację i bazę.
+Porty są publikowane tylko na IPv4 `127.0.0.1`. W poleceniach i testach używaj `127.0.0.1`, nie `localhost`:
+Windows rozwiązuje `localhost` najpierw do IPv6 `::1` i każde połączenie traci ok. 2 s na odrzuconej próbie –
+`/api/health` zgłasza wtedy 503, a testy bazodanowe bardzo zwalniają. Przeglądarka próbuje obu adresów naraz,
+więc mapę można otwierać pod <http://localhost:8000>.
+
+`docker compose up --build` buduje obraz z kodu w repozytorium. Usługa `app` ma też nazwę obrazu z wydania
+(`ghcr.io/olimo54323/spacerownik`), więc `docker compose pull` pobiera gotowy obraz – patrz
+[Uruchomienie wydania](#uruchomienie-wydania-bez-budowania).
+
+Odpowiedź `{"status":"ok","database":"ok","postgis":"3.7.0","wersja":"1.0.0"}` oznacza działającą aplikację i bazę.
 
 Katalog `./data` jest podmontowany w kontenerze aplikacji jako `/app/data` (cache WFS, pliki do importu), a obraz
 zawiera `sources.toml`, więc import działa także w kontenerze: `docker compose exec app spacerownik-import …`.
@@ -117,6 +126,43 @@ Podgląd tabel:
 ```bash
 docker exec -it spacerownik-db psql -U spacerownik -d spacerownik -P pager=off -c "\dt public.*"
 ```
+
+### Uruchomienie wydania (bez budowania)
+
+Każde wydanie ma obraz aplikacji w GitHub Container Registry: `ghcr.io/olimo54323/spacerownik:<wersja>` i `:latest`.
+Na komputerze, na którym aplikacja ma tylko działać (np. laptop), nie trzeba Pythona ani budowania obrazu.
+
+Potrzebne pliki to `docker-compose.yml`, `.env.example` i `sql/schema.sql` (schemat nowej bazy) z tej samej
+wersji. Najprościej pobrać archiwum **Source code** z wydania na GitHubie albo sklonować tag:
+
+```bash
+git clone --branch v1.0.0 --depth 1 https://github.com/olimo54323/Spacerownik.git
+cd Spacerownik
+copy .env.example .env        # Linux/macOS: cp .env.example .env
+```
+
+W `.env` ustaw co najmniej `POSTGRES_PASSWORD` i wersję obrazu, np. `SPACEROWNIK_VERSION=1.0.0` (bez niej
+`latest`). Zasilenie pustej bazy przy starcie włącza `SPACEROWNIK_INITIAL_IMPORT=true`; plik planu ogólnego
+musi leżeć w `data/` (np. `SPACEROWNIK_PLAN_FILE=data/raw/planOgolnyGminy.gml`). Bez tego bazę zasila się
+przyciskiem **Zasil bazę** na banerze.
+
+```bash
+docker compose pull
+docker compose up -d --wait
+```
+
+- `.env` zostaje na komputerze: Docker Compose czyta go przy starcie i podstawia wartości w `docker-compose.yml`,
+  a do kontenera aplikacji trafiają tylko zmienne wymienione tam w `environment`. Obraz nie zawiera `.env`
+  (`.dockerignore`), więc ten sam obraz działa z różnymi hasłami i ustawieniami.
+- Dane bazy są w wolumenie Dockera `pgdata`, a pobrane pliki w `data/` – oba przetrwają aktualizację.
+- Aktualizacja do nowego wydania: nowe `docker-compose.yml` i `sql/schema.sql` z tej wersji, nowa
+  `SPACEROWNIK_VERSION` w `.env`, potem `docker compose pull` i `docker compose up -d --wait`. Tabele dodane
+  w nowej wersji zakłada się w istniejącej bazie poleceniem z [Bazy danych](database.md#uzupenienie-istniejacej-bazy).
+- Pakiet w rejestrze jest po pierwszym wydaniu prywatny: albo ustaw go jako publiczny (strona pakietu na GitHubie →
+  **Package settings** → **Change visibility** → **Public**), albo zaloguj Dockera tokenem z uprawnieniem
+  `read:packages` (`docker login ghcr.io -u <użytkownik>`).
+- `docker compose up` bez `--build` używa obrazu z rejestru; `--build` buduje go z kodu w katalogu, nadpisując
+  lokalnie ten sam tag.
 
 ## 4. Środowisko Pythona (bez Dockera)
 
@@ -167,7 +213,7 @@ Test e2e (Windows PowerShell):
 
 ```powershell
 docker compose up -d --build --wait
-$env:SPACEROWNIK_E2E_URL = "http://localhost:8000"
+$env:SPACEROWNIK_E2E_URL = "http://127.0.0.1:8000"
 pytest -m e2e -v
 ```
 
@@ -313,7 +359,32 @@ Referencja API jest generowana z docstringów modułów w `src/`.
   przesuwa kamerę wzdłuż trasy zamiast klawiszami. Nowe klawisze jazdy (`DRIVE_KEYS`) nie mogą się pokrywać
   z `WALK_KEYS` – pilnuje tego test.
 
-## 9. Zapis w przeglądarce
+## 9. Wydanie wersji
+
+Wersję zmienia się tylko w `pyproject.toml`; API (`/api/health`, OpenAPI) i zakładka **O programie** czytają ją
+z metadanych zainstalowanego pakietu. Wydanie robi workflow Wydanie ([CI/CD](ci.md#wydanie-releaseyml)) po
+wypchnięciu tagu `v<wersja>`.
+
+1. `version` w `pyproject.toml` według [wersjonowania semantycznego](https://semver.org/lang/pl/) (poprawka:
+   1.0.1, nowe funkcje: 1.1.0, zmiana niezgodna wstecz: 2.0.0).
+2. Sekcja `## [<wersja>] – <rrrr-mm-dd>` w `CHANGELOG.md` – jej treść to notatki wydania na GitHubie.
+   `tests/test_release.py` sprawdza, że sekcja istnieje.
+3. Commit i push do `main`; zaczekaj, aż przejdzie CI.
+4. Tag na tym commicie i jego push:
+
+```powershell
+git tag v1.0.0
+```
+
+```powershell
+git push origin v1.0.0
+```
+
+Workflow sprawdza, czy tag zgadza się z wersją w `pyproject.toml`, buduje i wypycha obraz do GitHub Container
+Registry, a na końcu tworzy wydanie w zakładce **Releases**. Wynik: **Actions → Wydanie**. Powiadomienie e-mail
+o nowych wydaniach daje **Watch → Custom → Releases** na stronie repozytorium.
+
+## 10. Zapis w przeglądarce
 
 Interfejs zapisuje stan w `localStorage` przeglądarki (bez konta i bez serwera). Uszkodzony albo nieznany zapis
 jest pomijany, a wartości liczbowe są przycinane do zakresów. Wyczyszczenie danych strony w przeglądarce przywraca

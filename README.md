@@ -2,6 +2,7 @@
 
 [![CI](https://github.com/olimo54323/Spacerownik/actions/workflows/ci.yml/badge.svg)](https://github.com/olimo54323/Spacerownik/actions/workflows/ci.yml)
 [![Dokumentacja](https://github.com/olimo54323/Spacerownik/actions/workflows/docs.yml/badge.svg)](https://olimo54323.github.io/Spacerownik/)
+[![Wydanie](https://img.shields.io/github/v/release/olimo54323/Spacerownik)](https://github.com/olimo54323/Spacerownik/releases)
 
 Aplikacja webowa w Pythonie (FastAPI, PostgreSQL + PostGIS, MapLibre), która pokazuje miasto jako interaktywny
 model 3D: działki i budynki z usługi WFS Ewidencji Gruntów i Budynków, strefy i regulacje planu ogólnego gminy
@@ -76,7 +77,8 @@ kolumny, klucze i ograniczenia SRID), a importery są przeniesieniem na Pythona 
 - Testy jednostkowe, testy na bazie PostGIS i testy e2e aplikacji, importu, mapy i tras w Docker Compose
   uruchamiane w GitHub Actions.
 
-**W przygotowaniu:** wydanie z tagiem.
+Zmiany w kolejnych wersjach: [CHANGELOG.md](CHANGELOG.md); wydania z obrazem Dockera:
+[Releases](https://github.com/olimo54323/Spacerownik/releases).
 
 > **Uruchamiaj lokalnie.** Aplikacja nie ma logowania: import plików i wyznaczanie tras są dostępne dla każdego,
 > kto do niej dotrze. Nie wystawiaj jej publicznie w internecie. Docker Compose publikuje porty aplikacji i bazy
@@ -95,6 +97,10 @@ docker compose up -d --build --wait
 
 Aplikacja działa pod adresem <http://localhost:8000>: mapa `/`, stan serwera `/api/health`, opis API `/docs`.
 Szczegóły (środowisko Pythona, testy, lint) są w [instrukcji dla programisty](docs/developer.md).
+
+Bez budowania, z gotowego obrazu wydania: w `.env` ustaw też `SPACEROWNIK_VERSION=1.0.0`, potem
+`docker compose pull` i `docker compose up -d --wait`
+([Uruchomienie wydania](docs/developer.md#uruchomienie-wydania-bez-budowania)).
 
 Import danych Częstochowy (pobranie do `data/cache`, potem zapis do bazy; kilka minut):
 
@@ -131,7 +137,7 @@ pustą bazę (postęp: <http://localhost:8000/api/import/status>). Plan ogólny 
 | [Architektura bazy danych](docs/database.md) | Tabele zgodne z GeoBench, sieć drogowa OSM, klucze, indeksy, układ współrzędnych |
 | [Źródła danych](docs/data-sources.md) | WFS EGiB i EMUiA, plan ogólny, CityGML GUGiK, OpenStreetMap (Overpass), pobieranie plików danych, kolejność osi, dane testowe, `sources.toml` |
 | [Biblioteki open source](docs/open-source.md) | Wykorzystane biblioteki, narzędzia i ich licencje |
-| [CI/CD](docs/ci.md) | Workflowy GitHub Actions, publikacja dokumentacji |
+| [CI/CD](docs/ci.md) | Workflowy GitHub Actions, publikacja dokumentacji, wydanie po tagu z obrazem Dockera |
 
 Pełna dokumentacja z referencją API generowaną z docstringów (Zensical, mkdocstrings) jest publikowana na
 [GitHub Pages](https://olimo54323.github.io/Spacerownik/).
@@ -182,7 +188,8 @@ sources.toml             źródła danych importerów (usługi WFS, warstwy, pla
 data/                    cache WFS i pliki do importu (poza gitem, podmontowany w kontenerze)
 tests/                   testy pytest (jednostkowe, db, e2e) i syntetyczne próbki GML w tests/data/
 docs/                    dokumentacja (markdown + Zensical), zrzuty ekranu w docs/img/
-.github/workflows/       GitHub Actions (CI, dokumentacja)
+.github/workflows/       GitHub Actions (CI, dokumentacja, wydanie); skrypt notatek wydania w .github/scripts/
+CHANGELOG.md             zmiany w kolejnych wersjach (notatki wydań)
 Dockerfile               obraz aplikacji
 docker-compose.yml       aplikacja i baza PostGIS
 zensical.toml            konfiguracja strony dokumentacji
