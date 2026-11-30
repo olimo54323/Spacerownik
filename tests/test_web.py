@@ -208,6 +208,19 @@ def test_interface_colors_come_from_css_variables_with_dark_values():
     assert "color-scheme: dark;" in blocks["body.dark"]
 
 
+def test_import_banner_counts_heights_apart_from_objects():
+    from spacerownik.api.app import ImportStepResponse
+    from spacerownik.importers.initial import HEIGHTS_STEP
+
+    script = (WEB / "app.js").read_text(encoding="utf-8")
+
+    # Nazwa kroku wysokości jak w zasileniu – inaczej wysokości liczyłyby się drugi raz jako obiekty
+    assert re.search(r'^const HEIGHTS_STEP = "([^"]+)";', script, flags=re.MULTILINE).group(1) == HEIGHTS_STEP
+    assert {"name", "saved"} <= set(ImportStepResponse.model_fields)
+    assert "state.results.filter((result) => result.name !== HEIGHTS_STEP)" in script
+    assert "Baza zasilona: ${number(objects)} obiektów${heightsText}." in script
+
+
 def test_3d_building_layer_reads_attributes_present_in_building_tiles():
     script = (WEB / "app.js").read_text(encoding="utf-8")
     # Nazwa atrybutu to alias (… AS wysokosc) albo nazwa kolumny (t.rodzaj)

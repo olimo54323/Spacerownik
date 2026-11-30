@@ -24,6 +24,9 @@ const START_ZOOM = 13;
 const TILE_MAX_ZOOM = 16;
 const SEARCH_DELAY_MS = 250;
 const IMPORT_POLL_MS = 2000;
+// Krok zasilenia z wysokościami budynków (HEIGHTS_STEP w spacerownik.importers.initial): jego wiersze to wysokości
+// budynków już policzonych w kroku warstw, więc baner podaje je osobno, a nie w liczbie obiektów
+const HEIGHTS_STEP = "wysokości budynków";
 
 // Poziom minimalny warstwy jak w spacerownik.queries.tiles – poniżej API zwraca pusty kafelek
 const TILE_LAYERS = { strefy: 10, regulacje: 12, dzialki: 14, budynki: 14 };
@@ -2063,8 +2066,11 @@ async function pollImport() {
     showBanner(importProgress(state));
     setTimeout(pollImport, IMPORT_POLL_MS);
   } else if (state.status === "done") {
-    const saved = state.results.reduce((sum, result) => sum + result.saved, 0);
-    showBanner(`Baza zasilona: ${number(saved)} obiektów.`);
+    const total = (results) => results.reduce((sum, result) => sum + result.saved, 0);
+    const objects = total(state.results.filter((result) => result.name !== HEIGHTS_STEP));
+    const heights = state.results.filter((result) => result.name === HEIGHTS_STEP);
+    const heightsText = heights.length ? `, wysokości ${number(total(heights))} budynków` : "";
+    showBanner(`Baza zasilona: ${number(objects)} obiektów${heightsText}.`);
     reloadTiles();
     setTimeout(hideBanner, 8000);
   } else if (state.status === "failed") {
