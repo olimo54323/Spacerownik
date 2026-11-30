@@ -3,7 +3,7 @@
 Uruchomienie: `python -m spacerownik.routing.benchmark [--pairs N] [--targets N] [--seed S]`. Punkty to środki
 losowych krawędzi największej składowej sieci (stałe ziarno, więc kolejne pomiary są porównywalne). Czas
 przeszukania do wielu celów mówi, ile kosztuje wiersz macierzy odległości przystanków, a więc ile przystanków
-może przyjąć planowanie trasy.
+może przyjąć planowanie trasy. Na koniec pomiar pełnej macierzy i kolejności dla 10 i `--stops` przystanków.
 """
 
 import argparse
@@ -18,6 +18,7 @@ import psycopg
 from spacerownik.config import get_settings
 from spacerownik.routing.graph import RoadGraph, load_graph
 from spacerownik.routing.search import Metric, NoRouteError, Snap, route, route_many, snap
+from spacerownik.routing.stops import EXACT_MAX_STOPS, MAX_STOPS, anneal, cost_matrix, held_karp, path_cost
 
 
 def _random_snaps(graph: RoadGraph, count: int, rng: random.Random) -> list[Snap]:
@@ -42,6 +43,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--pairs", type=int, default=20, help="liczba tras A* między losowymi punktami")
     parser.add_argument("--targets", type=int, default=25, help="liczba celów przeszukania do wielu celów")
     parser.add_argument("--seed", type=int, default=1, help="ziarno losowania punktów")
+    parser.add_argument("--stops", type=int, default=MAX_STOPS, help="liczba przystanków pomiaru kolejności")
     args = parser.parse_args(argv)
 
     started = perf_counter()
@@ -80,6 +82,23 @@ def main(argv: Sequence[str] | None = None) -> int:
         route_many(graph, start, targets, Metric.CZAS)
         times.append(perf_counter() - begin)
     print(_summary(f"przeszukanie do {count} celów (czas)", times))
+
+    for wanted in sorted({min(EXACT_MAX_STOPS, args.stops), args.stops}):
+        stops = min(wanted, len(graph.snap_edges) - 1)
+        points = _random_snaps(graph, stops + 1, rng)
+        begin = perf_counter()
+        costs = cost_matrix(graph, points, Metric.CZAS).costs
+        matrix_s = perf_counter() - begin
+        final = [0.0] * (stops + 1)
+        begin = perf_counter()
+        try:
+            exact = stops <= EXACT_MAX_STOPS
+            order = held_karp(costs, final) if exact else anneal(costs, final, random.Random(args.seed))
+            result = f"{'Held–Karp' if exact else 'wyżarzanie'} {perf_counter() - begin:.2f} s"
+            result += f", trasa {path_cost(costs, final, order) / 60:.0f} min"
+        except NoRouteError:
+            result = "brak przejazdu przez wszystkie przystanki"
+        print(f"{stops} przystanków: macierz {matrix_s:.2f} s, {result}")
     return 0
 
 
