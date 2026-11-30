@@ -33,8 +33,8 @@
             title="Ustawienia">⚙ Ustawienia</button>
   </header>
 
-  <!-- Okno ustawień (dialog modalny): zakładki Ogólne, Ruch (spacer), Kolorystyka i Dane; wiersze ruchu, kolorów
-       i zbiorów danych buduje app.js -->
+  <!-- Okno ustawień (dialog modalny): zakładki Ogólne, Ruch (spacer), Kolorystyka, Dane i O programie; wiersze ruchu,
+       kolorów i zbiorów danych oraz wersję programu wypełnia app.js -->
   <dialog id="settings" class="settings" aria-labelledby="settings-title">
     <h2 id="settings-title">Ustawienia</h2>
     <div class="tabs" role="tablist">
@@ -42,6 +42,7 @@
       <button type="button" role="tab" data-tab="ruch">Ruch</button>
       <button type="button" role="tab" data-tab="kolorystyka">Kolorystyka</button>
       <button type="button" role="tab" data-tab="dane">Dane</button>
+      <button type="button" role="tab" data-tab="oprogramie">O programie</button>
     </div>
     <section data-panel="ogolne" role="tabpanel">
       <label class="switch">
@@ -90,6 +91,24 @@
         <thead><tr><th scope="col">Zbiór</th><th scope="col">W bazie</th><th scope="col">Import</th></tr></thead>
         <tbody></tbody>
       </table>
+    </section>
+    <section data-panel="oprogramie" role="tabpanel" class="about" hidden>
+      <h3>Spacerownik</h3>
+      <p class="muted">Wersja <span id="about-version">—</span></p>
+      <p>Spacerownik pokazuje Częstochowę jako interaktywny model 3D: działki, budynki i adresy z ewidencji, strefy
+        planu ogólnego z oceną zgodności zabudowy oraz wysokości budynków z modeli 3D GUGiK. Po mieście można przejść
+        się na wysokości oczu albo przejechać wyznaczoną trasą samochodową.</p>
+      <p>Kod źródłowy: <a href="https://github.com/olimo54323/Spacerownik" target="_blank"
+        rel="noopener">github.com/olimo54323/Spacerownik</a> (licencja MIT).</p>
+      <h3>Instrukcja</h3>
+      <p><a id="about-guide" href="https://olimo54323.github.io/Spacerownik/user-guide/" target="_blank"
+        rel="noopener">Instrukcja użytkownika</a> – mapa, warstwy, spacer, trasy i ustawienia (otwiera się w nowej
+        karcie).</p>
+      <h3>O autorze</h3>
+      <p>Grzegorz Urbański</p>
+      <h3>Dane</h3>
+      <p class="muted">EGiB i EMUiA (WFS), modele 3D budynków GUGiK, plan ogólny Częstochowy (dane badawcze),
+        © współtwórcy OpenStreetMap.</p>
     </section>
     <p class="settings-actions settings-footer"><button id="settings-close" type="button">Zamknij</button></p>
   </dialog>

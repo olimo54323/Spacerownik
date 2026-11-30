@@ -478,6 +478,11 @@ body.dark .maplibregl-ctrl-attrib-button { filter: invert(1); }
 .settings .switch { display: flex; gap: 8px; align-items: flex-start; }
 .settings .theme-choice { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 10px 0 0; padding: 6px 10px; border: 1px solid var(--line); border-radius: 4px; }
 .settings .theme-choice legend { padding: 0 4px; color: var(--muted); }
+/* Zakładka O programie: podsekcje z nagłówkami, linki w kolorze linków interfejsu */
+.settings .about h3 { font-size: 15px; margin: 14px 0 4px; }
+.settings .about h3:first-child { margin-top: 6px; }
+.settings .about p { margin: 4px 0; }
+.settings .about a { color: var(--link); }
 .settings-footer { justify-content: flex-end; border-top: 1px solid var(--line); padding-top: 8px; }
 /* Zakładka Dane: zbiory w bazie, przy pustym zbiorze z pliku wybór pliku i przycisk importu */
 .data-sets { width: 100%; margin-top: 8px; border-collapse: collapse; }

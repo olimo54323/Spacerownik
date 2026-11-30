@@ -69,6 +69,7 @@ Model `HealthResponse`:
 | `status` | string | `ok`, `error` |
 | `database` | string | `ok`, `unavailable` |
 | `postgis` | string albo `null` | wersja biblioteki PostGIS (`postgis_lib_version()`); `null` przy błędzie |
+| `wersja` | string | wersja Spacerownika z `pyproject.toml` (metadane zainstalowanego pakietu, ta sama w OpenAPI); `dev` bez instalacji pakietu; także przy błędzie |
 
 Przykład:
 
@@ -80,7 +81,7 @@ curl -i http://localhost:8000/api/health
 HTTP/1.1 200 OK
 content-type: application/json
 
-{"status":"ok","database":"ok","postgis":"3.7.0"}
+{"status":"ok","database":"ok","postgis":"3.7.0","wersja":"0.1.0"}
 ```
 
 Przy zatrzymanej bazie:
@@ -89,7 +90,7 @@ Przy zatrzymanej bazie:
 HTTP/1.1 503 Service Unavailable
 content-type: application/json
 
-{"status":"error","database":"unavailable","postgis":null}
+{"status":"error","database":"unavailable","postgis":null,"wersja":"0.1.0"}
 ```
 
 ### POST /api/import/initial

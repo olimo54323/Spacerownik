@@ -51,6 +51,8 @@ def test_health_reports_database_and_postgis():
     assert payload["status"] == "ok"
     assert payload["database"] == "ok"
     assert payload["postgis"]
+    # Obraz instaluje pakiet (pip install .), więc wersja pochodzi z metadanych, a nie z wartości zastępczej
+    assert payload["wersja"] and payload["wersja"] != "dev"
 
 
 def test_openapi_describes_health_endpoint():

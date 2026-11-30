@@ -465,6 +465,7 @@ przeglądarce na tym komputerze); okno pamięta też ostatnio otwartą zakładk�
 | **Ruch** | Zatrzymuj na ścianach budynków | włączone | – |
 | **Kolorystyka** | kolory i krycie (tabela niżej) | jak na mapie domyślnie | krycie 0–100% |
 | **Dane** | zbiory w bazie i import z pliku (opis niżej) | – | – |
+| **O programie** | wersja, opis, instrukcja, autor i źródła danych (opis niżej) | – | – |
 
 Wartości ruchu i krycia ustawia się suwakiem albo wpisuje w pole obok; wartość spoza zakresu jest przycinana do
 najbliższej granicy. **Przywróć domyślne** w zakładkach **Ruch** i **Kolorystyka** przywraca wartości domyślne tej
@@ -513,6 +514,10 @@ Baner pokazuje postęp wysyłania pliku, potem postęp importu i wynik, np. „Z
 Import z pliku działa tylko do pustego zbioru – dane w bazie nie są nadpisywane (aktualizacja istniejących danych:
 `spacerownik-import`, [Import danych](import.md)). Warstwy WFS (działki, budynki, adresy) pobiera tylko zasilenie
 pustej bazy. Wielkość pliku ogranicza ustawienie serwera (domyślnie 512 MB).
+
+**O programie:** wersja programu (z serwera; „—”, gdy serwer nie odpowiada), krótki opis i link do kodu
+źródłowego na GitHubie, link do tej instrukcji (otwiera się w nowej karcie), autor – Grzegorz Urbański – oraz źródła
+danych.
 
 ## Dane w aplikacji
 

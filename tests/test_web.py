@@ -76,7 +76,10 @@ def test_interface_references_existing_files():
     index = (WEB / "index.html").read_text(encoding="utf-8")
     script = (WEB / "app.js").read_text(encoding="utf-8")
 
-    for href in re.findall(r'(?:href|src)="([^"]+)"', index):
+    # Pliki interfejsu (lokalne odwołania); linki zewnętrzne z zakładki O programie sprawdza test tej zakładki
+    local = [href for href in re.findall(r'(?:href|src)="([^"]+)"', index) if not href.startswith("https://")]
+    assert "app.js" in local
+    for href in local:
         assert (WEB / href).is_file(), href
     [module] = re.findall(r'^import .* from "\./([^"]+)";$', script, flags=re.MULTILINE)
     assert (WEB / module).is_file()
@@ -287,7 +290,7 @@ def test_settings_dialog_with_tabs_and_storage_are_wired():
     assert 'id="search-open"' in bar and 'id="settings-open"' in bar
     # Zakładki i ich panele w parach
     tabs = re.findall(r'data-tab="(\w+)"', index)
-    assert tabs == ["ogolne", "ruch", "kolorystyka", "dane"]
+    assert tabs == ["ogolne", "ruch", "kolorystyka", "dane", "oprogramie"]
     assert re.findall(r'data-panel="(\w+)"', index) == tabs
     for key in ("spacerownik.walkSettings", "spacerownik.generalSettings", "spacerownik.settingsTab"):
         assert f'"{key}"' in script, key
@@ -470,6 +473,27 @@ def test_walk_mode_restores_map_and_keeps_camera_below_horizontal():
     restored = ("setMaxPitch(saved.maxPitch)", "setMaxZoom(saved.maxZoom)", "setCenterClampedToGround(saved.clamped)")
     for setter in restored:
         assert setter in script, setter
+
+
+def test_about_tab_links_user_guide_names_author_and_shows_version_from_health():
+    from spacerownik.api.app import HealthResponse
+
+    index = (WEB / "index.html").read_text(encoding="utf-8")
+    script = (WEB / "app.js").read_text(encoding="utf-8")
+
+    about = re.search(r'<section data-panel="oprogramie"(.*?)</section>', index, flags=re.DOTALL).group(1)
+    assert re.findall(r"<h3>(.*?)</h3>", about) == ["Spacerownik", "Instrukcja", "O autorze", "Dane"]
+    # Instrukcja i kod źródłowy w nowej karcie, bez dostępu strony docelowej do okna aplikacji
+    links = re.findall(r'<a (?:id="[\w-]+" )?href="([^"]+)" target="_blank"\s+rel="noopener">', about)
+    repository = "https://github.com/olimo54323/Spacerownik"
+    guide = "https://olimo54323.github.io/Spacerownik/user-guide/"
+    assert links == [repository, guide]
+    assert "<p>Grzegorz Urbański</p>" in about
+    # Wersja z /api/health (pole odpowiedzi), czytana przy pokazaniu zakładki
+    assert 'health: "/api/health"' in script and "wersja" in HealthResponse.model_fields
+    assert '$("about-version")' in script and 'id="about-version"' in about
+    assert 'if (tab === "oprogramie") renderAboutVersion();' in script
+    assert "target.textContent = body.wersja;" in script
 
 
 def test_mode_buttons_in_bar_and_walk_menu_with_three_starts():

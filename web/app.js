@@ -18,6 +18,7 @@ const API = {
   importFile: "/api/import/file",
   route: "/api/route",
   tiles: "/api/tiles",
+  health: "/api/health",
 };
 
 const CENTER = [19.12, 50.81]; // Częstochowa
@@ -1418,7 +1419,7 @@ function setupWalk() {
 
 // --- ustawienia ---
 
-/** Zakładka okna ustawień (Ogólne, Ruch, Kolorystyka); wybór zapamiętany w przeglądarce. */
+/** Zakładka okna ustawień (Ogólne, Ruch, Kolorystyka, Dane, O programie); wybór zapamiętany w przeglądarce. */
 function selectSettingsTab(name) {
   const tabs = [...document.querySelectorAll("#settings [data-tab]")];
   // Nieznana zapisana nazwa (np. po zmianie zakładek) – pierwsza zakładka
@@ -1426,7 +1427,7 @@ function selectSettingsTab(name) {
   for (const tab of tabs) tab.setAttribute("aria-selected", String(tab.dataset.tab === current));
   for (const panel of document.querySelectorAll("#settings [data-panel]")) panel.hidden = panel.dataset.panel !== current;
   localStorage.setItem(SETTINGS_TAB_KEY, current);
-  // Stan danych czytany przy pokazaniu zakładki, a nie przy starcie strony
+  // Stan danych i wersja programu czytane przy pokazaniu zakładki, a nie przy starcie strony
   refreshDataTab();
 }
 
@@ -2867,7 +2868,24 @@ async function startImport() {
 
 /** Odświeża zakładkę Dane, gdy jest widoczna (okno ustawień otwarte na tej zakładce). */
 function refreshDataTab() {
-  if ($("settings").open && localStorage.getItem(SETTINGS_TAB_KEY) === "dane") renderDataSets();
+  if (!$("settings").open) return;
+  const tab = localStorage.getItem(SETTINGS_TAB_KEY);
+  if (tab === "dane") renderDataSets();
+  if (tab === "oprogramie") renderAboutVersion();
+}
+
+/** Wersja programu w zakładce O programie z /api/health; przy niedostępnej bazie (503) ciało też ma wersję. */
+async function renderAboutVersion() {
+  const target = $("about-version");
+  if (target.dataset.loaded) return;
+  try {
+    const body = await (await fetch(API.health)).json();
+    if (typeof body.wersja !== "string") return;
+    target.textContent = body.wersja;
+    target.dataset.loaded = "1";
+  } catch {
+    // Serwer nie odpowiada – zostaje „—”, kolejne otwarcie zakładki spróbuje ponownie
+  }
 }
 
 async function renderDataSets() {

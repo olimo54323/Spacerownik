@@ -76,7 +76,7 @@ Aplikacja startuje dopiero, gdy baza przejdzie healthcheck. Sprawdzenie:
 curl http://localhost:8000/api/health
 ```
 
-Odpowiedź `{"status":"ok","database":"ok","postgis":"3.7.0"}` oznacza działającą aplikację i bazę.
+Odpowiedź `{"status":"ok","database":"ok","postgis":"3.7.0","wersja":"0.1.0"}` oznacza działającą aplikację i bazę.
 
 Katalog `./data` jest podmontowany w kontenerze aplikacji jako `/app/data` (cache WFS, pliki do importu), a obraz
 zawiera `sources.toml`, więc import działa także w kontenerze: `docker compose exec app spacerownik-import …`.

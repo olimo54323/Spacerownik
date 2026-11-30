@@ -5,6 +5,7 @@ import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import datetime
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -34,6 +35,17 @@ from spacerownik.importers.initial import (
 )
 from spacerownik.importers.sources import SourcesError
 from spacerownik.routing.graph import GraphCache
+
+
+def package_version() -> str:
+    """Wersja zainstalowanego pakietu z `pyproject.toml` (jedno miejsce); bez instalacji pakietu – "dev"."""
+    try:
+        return version("spacerownik")
+    except PackageNotFoundError:
+        return "dev"
+
+
+VERSION = package_version()
 
 # Ile sekund /api/health czeka na wolne połączenie z bazą, zanim zgłosi jej niedostępność
 HEALTH_DB_TIMEOUT_S = DB_TIMEOUT_S
@@ -76,7 +88,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(
     title="Spacerownik API",
-    version="0.1.0",
+    version=VERSION,
     description="Dane katastralne i plan ogólny miasta dla widoku 2D i 3D.",
     lifespan=lifespan,
 )
@@ -99,6 +111,8 @@ class HealthResponse(BaseModel):
     status: Literal["ok", "error"]
     database: Literal["ok", "unavailable"]
     postgis: str | None = None
+    # Wersja Spacerownika (okno ustawień, zakładka O programie)
+    wersja: str = VERSION
 
 
 # Zwykłe `def`, nie `async def`: sterownik bazy jest synchroniczny,
