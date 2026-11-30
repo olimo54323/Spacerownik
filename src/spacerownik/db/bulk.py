@@ -14,8 +14,18 @@ import shapely
 from psycopg import sql
 from shapely.geometry.base import BaseGeometry
 
-from spacerownik.db.tables import AKT_PLANOWANIA, REGULACJA, STREFA_PLANISTYCZNA, STREFA_PROFIL, TableSpec
+from spacerownik.db.tables import (
+    AKT_PLANOWANIA,
+    DROGA_KRAWEDZ,
+    DROGA_WEZEL,
+    DROGA_ZAKAZ,
+    REGULACJA,
+    STREFA_PLANISTYCZNA,
+    STREFA_PROFIL,
+    TableSpec,
+)
 from spacerownik.importers.crs import TARGET_EPSG
+from spacerownik.importers.osm import RoadNetwork, RoadSummary
 from spacerownik.importers.plan import PlanData
 
 
@@ -107,3 +117,21 @@ def replace_plan(conn: psycopg.Connection, plan: PlanData) -> int:
         # Profile stref: wiersze pomocnicze, poza liczbą obiektów planu w raporcie
         copy_rows(conn, STREFA_PROFIL, plan.profile, constants)
     return count
+
+
+def replace_road_network(conn: psycopg.Connection, network: RoadNetwork) -> RoadSummary:
+    """Zastępuje całą sieć drogową (węzły, krawędzie i zakazy skrętu) w jednej transakcji."""
+    with conn.transaction():
+        conn.execute(
+            sql.SQL("TRUNCATE TABLE {}, {}, {}").format(
+                DROGA_ZAKAZ.identifier, DROGA_KRAWEDZ.identifier, DROGA_WEZEL.identifier
+            )
+        )
+        counts = []
+        for table, rows in ((DROGA_WEZEL, network.wezly), (DROGA_KRAWEDZ, network.krawedzie)):
+            drop_spatial_index(conn, table)
+            counts.append(copy_rows(conn, table, rows))
+            create_spatial_index(conn, table)
+        zakazy = copy_rows(conn, DROGA_ZAKAZ, network.zakazy)
+        conn.execute(sql.SQL("ANALYZE {}").format(DROGA_ZAKAZ.identifier))
+    return RoadSummary(counts[0], counts[1], zakazy)

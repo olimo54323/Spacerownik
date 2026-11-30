@@ -1,4 +1,4 @@
-"""Wiersz poleceń importu: pobieranie warstw WFS do cache oraz import warstw, planu i modeli LoD1 do bazy.
+"""Wiersz poleceń importu: pobieranie warstw WFS, paczki LoD1 i dróg OSM oraz import ich i planu do bazy.
 
 Uruchomienie: `python -m spacerownik.importers <komenda>` albo `spacerownik-import <komenda>`; opis: `--help`.
 Pobieranie i import są osobnymi krokami: import czyta wyłącznie cache, więc da się go powtórzyć bez sieci.
@@ -25,12 +25,14 @@ from spacerownik.importers.citygml import (
     package_path,
     sheet_names,
 )
-from spacerownik.importers.load import load_citygml, load_plan, load_wfs_layer
+from spacerownik.importers.load import load_citygml, load_osm_roads, load_plan, load_wfs_layer
+from spacerownik.importers.osm import DEFAULT_OSM_DIR, OsmError, download_roads, read_overpass, roads_path
 from spacerownik.importers.plan import PlanError
 from spacerownik.importers.report import ImportReport
 from spacerownik.importers.sources import (
     DEFAULT_SOURCES_PATH,
     CityGmlSource,
+    OsmSource,
     SourcesError,
     WfsLayer,
     WfsSource,
@@ -53,6 +55,7 @@ _USER_ERRORS = (
     CacheIncompleteError,
     PlanError,
     CityGmlError,
+    OsmError,
     psycopg.Error,
     httpx2.HTTPStatusError,
     httpx2.TransportError,
@@ -90,6 +93,10 @@ def main(
                 run_heights(connect)
             case "citygml-download":
                 asyncio.run(run_citygml_download(args, http_client_factory))
+            case "osm":
+                run_osm(args, connect)
+            case "osm-download":
+                asyncio.run(run_osm_download(args, http_client_factory))
     except _USER_ERRORS as error:
         print(f"Błąd: {error}", file=sys.stderr)
         return 1
@@ -176,6 +183,27 @@ def build_parser() -> argparse.ArgumentParser:
     commands.add_parser(
         "heights", help="przelicza wysokości budynków EGiB z brył LoD1 (robią to też load budynków i citygml)"
     )
+    osm_dir = argparse.ArgumentParser(add_help=False)
+    osm_dir.add_argument(
+        "--dir", type=Path, default=DEFAULT_OSM_DIR, help=f"katalog danych OSM (domyślnie {DEFAULT_OSM_DIR})"
+    )
+    osm = commands.add_parser(
+        "osm",
+        parents=[common, details, osm_dir],
+        help="importuje drogi OSM z pliku Overpass (zastępuje sieć drogową)",
+    )
+    osm.add_argument(
+        "file",
+        type=Path,
+        nargs="?",
+        help="plik JSON Overpass, np. eksport raw OSM data z Overpass Turbo (domyślnie plik z osm-download)",
+    )
+    osm_download = commands.add_parser(
+        "osm-download",
+        parents=[common, osm_dir],
+        help="pobiera drogi OSM obszaru jednym zapytaniem do Overpass z adresu w sources.toml",
+    )
+    osm_download.add_argument("--refresh", action="store_true", help="pobiera plik od nowa")
     return parser
 
 
@@ -189,6 +217,8 @@ def run_sources(args: argparse.Namespace) -> None:
         print(f"plan: kolejność osi {sources.plan.axis_order.value}")
     if sources.citygml is not None:
         print(f"citygml: kolejność osi {sources.citygml.axis_order.value}")
+    if sources.osm is not None:
+        print(f"osm: relacja {sources.osm.area_relation}, plik {sources.osm.file_name}, {sources.osm.url}")
 
 
 async def run_download(args: argparse.Namespace, http_client_factory: HttpClientFactory) -> None:
@@ -260,6 +290,35 @@ async def run_citygml_download(args: argparse.Namespace, http_client_factory: Ht
     size = path.stat().st_size / 1_000_000
     state = "pobrana" if downloaded else "już pobrana (od nowa: --refresh)"
     print(f"citygml: paczka {state}: {path}, {size:.1f} MB, arkuszy: {len(sheet_names(path))}")
+
+
+def run_osm(args: argparse.Namespace, connect: ConnectionFactory) -> None:
+    source = _osm_source(args)
+    path = args.file or roads_path(source, args.dir)
+    # Plik sprawdzany przed połączeniem: zła ścieżka albo nie-JSON nie łączy się z bazą
+    read_overpass(path)
+    with connect() as conn:
+        report, summary = load_osm_roads(conn, path, source)
+    print_report(f"osm {path.name}", report, args.details)
+    print(f"sieć drogowa: {summary}")
+
+
+async def run_osm_download(args: argparse.Namespace, http_client_factory: HttpClientFactory) -> None:
+    source = _osm_source(args)
+    async with http_client_factory() as http:
+        path, downloaded = await download_roads(
+            http, source, args.dir, refresh=args.refresh, progress=_bytes_progress(f"osm {source.file_name}")
+        )
+    size = path.stat().st_size / 1_000_000
+    state = "pobrany" if downloaded else "już pobrany (od nowa: --refresh)"
+    print(f"osm: plik {state}: {path}, {size:.1f} MB")
+
+
+def _osm_source(args: argparse.Namespace) -> OsmSource:
+    sources = load_sources(args.sources)
+    if sources.osm is None:
+        raise SourcesError(f"Brak sekcji [osm] w pliku {args.sources}.")
+    return sources.osm
 
 
 def _citygml_source(args: argparse.Namespace) -> CityGmlSource:

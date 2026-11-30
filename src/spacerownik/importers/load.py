@@ -1,7 +1,8 @@
-"""Import do bazy: warstwa WFS z cache, plik planu ogólnego albo modele 3D budynków LoD1, z raportem importu.
+"""Import do bazy: warstwa WFS z cache, plik planu ogólnego, modele 3D budynków LoD1 albo drogi OSM, z raportem.
 
-Warstwa WFS i modele LoD1 zastępują całą tabelę docelową; plan zastępuje tylko ten sam akt planowania.
-Wiersze z mapperów płyną strumieniowo do COPY, więc w pamięci nie leży cała warstwa.
+Warstwa WFS, modele LoD1 i sieć drogowa zastępują całe tabele docelowe; plan zastępuje tylko ten sam akt
+planowania. Wiersze z mapperów płyną strumieniowo do COPY, więc w pamięci nie leży cała warstwa (drogi OSM są
+budowane w pamięci, bo podział dróg na krawędzie wymaga wszystkich dróg naraz).
 """
 
 import os
@@ -9,15 +10,16 @@ from time import perf_counter
 
 import psycopg
 
-from spacerownik.db.bulk import replace_plan, replace_table
+from spacerownik.db.bulk import replace_plan, replace_road_network, replace_table
 from spacerownik.db.tables import ADRES_PUNKT, BUDYNEK, BUDYNEK_LOD1, DZIALKA, MIEJSCOWOSC, TableSpec
 from spacerownik.importers.citygml import map_buildings, read_citygml, sheet_names
 from spacerownik.importers.crs import AxisOrder
 from spacerownik.importers.gml_features import read_features
 from spacerownik.importers.layers import map_layer
+from spacerownik.importers.osm import RoadSummary, build_road_network, read_overpass
 from spacerownik.importers.plan import read_plan
 from spacerownik.importers.report import ImportReport
-from spacerownik.importers.sources import WfsLayer, WfsSource, WfsTarget
+from spacerownik.importers.sources import OsmSource, WfsLayer, WfsSource, WfsTarget
 from spacerownik.importers.wfs_cache import WfsCache
 
 TABLES: dict[WfsTarget, TableSpec] = {
@@ -70,3 +72,19 @@ def load_citygml(conn: psycopg.Connection, path: str | os.PathLike, axis_order: 
     report.saved = replace_table(conn, BUDYNEK_LOD1, rows)
     report.duration_s = perf_counter() - started
     return report
+
+
+def load_osm_roads(
+    conn: psycopg.Connection, path: str | os.PathLike, source: OsmSource
+) -> tuple[ImportReport, RoadSummary]:
+    """Zastępuje sieć drogową drogami z pliku Overpass; `report.saved` to liczba krawędzi.
+
+    Błędny plik zgłasza `OsmError` przed połączeniem z bazą i przed zapisem.
+    """
+    started = perf_counter()
+    report = ImportReport()
+    network = build_road_network(read_overpass(path), source.highway, report)
+    summary = replace_road_network(conn, network)
+    report.saved = summary.krawedzie
+    report.duration_s = perf_counter() - started
+    return report, summary

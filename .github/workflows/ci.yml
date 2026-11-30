@@ -83,13 +83,14 @@ jobs:
       - uses: actions/checkout@v4
 
       # Plik .env dla compose; hasło testowe, baza istnieje tylko na czas przebiegu.
-      # Zasilenie czyta cache, plan i arkusz LoD1 próbek przygotowane przez test zasilenia (bez sieci)
+      # Zasilenie czyta cache, plan, arkusz LoD1 i drogi OSM próbek przygotowane przez test zasilenia (bez sieci)
       - name: Konfiguracja
         run: |
           printf 'POSTGRES_PASSWORD=spacerownik-ci\n' > .env
           printf 'SPACEROWNIK_CACHE_DIR=data/e2e/initial/cache\n' >> .env
           printf 'SPACEROWNIK_PLAN_FILE=data/e2e/initial/plan_ogolny.gml\n' >> .env
           printf 'SPACEROWNIK_CITYGML_DIR=data/e2e/initial/citygml\n' >> .env
+          printf 'SPACEROWNIK_OSM_DIR=data/e2e/initial/osm\n' >> .env
 
       # Katalog podmontowany w kontenerze aplikacji; utworzony przez Dockera należałby do roota
       # i test nie mógłby zapisać w nim próbek

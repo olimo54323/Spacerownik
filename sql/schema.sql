@@ -244,3 +244,52 @@ INSERT INTO spacerownik.rodzaj_budynku (kod, nazwa, nazwa_kst) VALUES
     ('p', 'przemysłowy', 'przemyslowy'),
     ('s', 'zbiornik, silos i budynek magazynowy', 'zbiornikSilosIBudynekMagazynowy'),
     ('i', 'budynek niemieszkalny', 'budynekNiemieszkalny');
+
+-- Sieć drogowa z OpenStreetMap (© OpenStreetMap contributors, ODbL) do tras samochodowych. Import zastępuje
+-- wszystkie trzy tabele naraz; indeksy GiST geometrii tworzy import (ix_droga_wezel_geom, ix_droga_krawedz_geom).
+-- Węzły grafu: skrzyżowania i końce dróg, z identyfikatorem węzła OSM
+CREATE TABLE spacerownik.droga_wezel (
+    id_wezla bigint NOT NULL,
+    geom geometry(Point,2180) NOT NULL,
+    CONSTRAINT pk_droga_wezel PRIMARY KEY (id_wezla)
+);
+
+-- Krawędzie: odcinki drogi OSM między węzłami grafu. przod – jazda od wezel_od do wezel_do, tyl – odwrotnie;
+-- przejazd = false: zakaz ruchu samochodów (access, motor_vehicle… = no, private), poza wyszukiwaniem tras
+CREATE TABLE spacerownik.droga_krawedz (
+    id_drogi bigint NOT NULL,
+    czesc smallint NOT NULL,
+    wezel_od bigint NOT NULL,
+    wezel_do bigint NOT NULL,
+    klasa character varying(30) NOT NULL,
+    nazwa character varying(255),
+    numer character varying(100),
+    przod boolean NOT NULL,
+    tyl boolean NOT NULL,
+    predkosc_kmh smallint NOT NULL,
+    zrodlo_predkosci character varying(10) NOT NULL,
+    przejazd boolean NOT NULL,
+    dlugosc_m numeric(9,2) NOT NULL,
+    geom geometry(LineString,2180) NOT NULL,
+    CONSTRAINT pk_droga_krawedz PRIMARY KEY (id_drogi, czesc),
+    CONSTRAINT ck_droga_krawedz_kierunek CHECK (przod OR tyl),
+    CONSTRAINT ck_droga_krawedz_predkosc_kmh CHECK (predkosc_kmh > 0),
+    CONSTRAINT ck_droga_krawedz_zrodlo_predkosci CHECK (zrodlo_predkosci IN ('maxspeed', 'typ', 'klasa')),
+    CONSTRAINT ck_droga_krawedz_dlugosc_m CHECK (dlugosc_m > 0)
+);
+CREATE INDEX ix_droga_krawedz_wezel_od ON spacerownik.droga_krawedz (wezel_od);
+CREATE INDEX ix_droga_krawedz_wezel_do ON spacerownik.droga_krawedz (wezel_do);
+
+-- Zakazy i nakazy skrętu (relacje type=restriction): z drogi droga_od przez węzeł via_wezel albo drogi via_drogi
+-- na drogę droga_do; relacja z kilkoma drogami from/to ma wiersz na każdą parę
+CREATE TABLE spacerownik.droga_zakaz (
+    id_relacji bigint NOT NULL,
+    rodzaj character varying(20) NOT NULL,
+    droga_od bigint NOT NULL,
+    via_wezel bigint,
+    via_drogi bigint[],
+    droga_do bigint NOT NULL,
+    CONSTRAINT pk_droga_zakaz PRIMARY KEY (id_relacji, droga_od, droga_do),
+    CONSTRAINT ck_droga_zakaz_via CHECK ((via_wezel IS NULL) <> (via_drogi IS NULL)),
+    CONSTRAINT ck_droga_zakaz_rodzaj CHECK (rodzaj LIKE 'no\_%' OR rodzaj LIKE 'only\_%')
+);

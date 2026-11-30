@@ -34,6 +34,8 @@ data/raw/
 data/e2e/
 # Paczki modeli 3D budynków GUGiK (pobierane komendą spacerownik-import citygml-download)
 data/citygml/
+# Drogi OpenStreetMap (spacerownik-import osm-download albo eksport z Overpass Turbo; licencja ODbL)
+data/osm/
 
 # Dokumentacja zbudowana przez Zensical i OpenAPI eksportowane w workflow Dokumentacja
 site/

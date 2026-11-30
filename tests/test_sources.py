@@ -113,6 +113,57 @@ def test_citygml_section_is_optional_and_requires_axis_order(tmp_path):
         load_sources(_write(tmp_path, MINIMAL_SOURCE + "\n[citygml]\n"))
 
 
+def test_repository_sources_describe_osm_roads_of_czestochowa_municipality():
+    osm = load_sources(REPOSITORY_SOURCES).osm
+
+    assert osm is not None
+    # Jeden serwer Overpass i gmina miejska (admin_level=7), nie powiat
+    assert osm.url == "https://overpass-api.de/api/interpreter"
+    assert osm.area_relation == 2831099
+    assert osm.highway == (
+        "motorway",
+        "trunk",
+        "primary",
+        "secondary",
+        "tertiary",
+        "unclassified",
+        "residential",
+        "service",
+        "living_street",
+    )
+    assert (osm.file_name, osm.timeout_s) == ("drogi.json", 300)
+
+
+OSM_SECTION = '\n[osm]\nurl = "https://example.com/api/interpreter"\narea_relation = 1\nhighway = ["primary"]\n'
+
+
+def test_osm_section_is_optional_and_gets_defaults(tmp_path):
+    assert load_sources(_write(tmp_path, MINIMAL_SOURCE)).osm is None
+
+    osm = load_sources(_write(tmp_path, MINIMAL_SOURCE + OSM_SECTION)).osm
+
+    assert (osm.file_name, osm.timeout_s) == ("drogi.json", 300)
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        (("area_relation = 1", "area_relation = 0"), "area_relation"),
+        (('highway = ["primary"]', "highway = []"), "highway"),
+        # Nazwa klasy trafia do wyrażenia regularnego zapytania: tylko bezpieczne znaki
+        (('highway = ["primary"]', 'highway = ["primary)|(.*"]'), "highway"),
+        (('url = "https://example.com/api/interpreter"', 'url = "overpass"'), "url"),
+        (("highway", 'file_name = "../drogi.json"\nhighway'), "file_name"),
+        (("highway", 'file_name = "drogi.xml"\nhighway'), "file_name"),
+    ],
+)
+def test_invalid_osm_setting_is_reported_with_field_name(tmp_path, change, message):
+    text = MINIMAL_SOURCE + OSM_SECTION.replace(*change)
+
+    with pytest.raises(SourcesError, match=message):
+        load_sources(_write(tmp_path, text))
+
+
 @pytest.mark.parametrize(
     ("change", "message"),
     [

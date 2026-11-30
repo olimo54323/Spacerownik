@@ -1,0 +1,42 @@
+{
+  "version": 0.6,
+  "generator": "Overpass API (syntetyczna próbka Spacerownika)",
+  "osm3s": {
+    "timestamp_osm_base": "2026-11-30T16:00:00Z",
+    "timestamp_areas_base": "2026-11-30T16:00:00Z",
+    "copyright": "The data included in this document is from www.openstreetmap.org. The data is made available under ODbL."
+  },
+  "elements": [
+    {"type": "way", "id": 101, "nodes": [1, 2, 3], "tags": {"highway": "primary", "name": "Aleja Testowa", "ref": "46", "maxspeed": "50"}},
+    {"type": "way", "id": 102, "nodes": [2, 4], "tags": {"highway": "residential", "name": "Ulica Jednokierunkowa", "oneway": "yes"}},
+    {"type": "way", "id": 103, "nodes": [2, 5], "tags": {"highway": "service", "access": "private"}},
+    {"type": "way", "id": 104, "nodes": [3, 7, 8, 3], "tags": {"highway": "tertiary", "junction": "roundabout", "name": "Rondo Próbne"}},
+    {"type": "way", "id": 105, "nodes": [4, 9], "tags": {"highway": "residential", "name": "Ulica Pod Prąd", "oneway": "-1"}},
+    {"type": "way", "id": 106, "nodes": [9, 7], "tags": {"highway": "residential", "name": "Ulica Strefowa", "source:maxspeed": "PL:zone30"}},
+    {"type": "way", "id": 107, "nodes": [1, 4], "tags": {"highway": "footway"}},
+    {"type": "way", "id": 108, "nodes": [1, 2, 4, 1], "tags": {"highway": "service", "area": "yes"}},
+    {"type": "way", "id": 109, "nodes": [10, 11], "tags": {"highway": "motorway", "ref": "A1"}},
+    {"type": "way", "id": 110, "nodes": [1, 99], "tags": {"highway": "residential"}},
+    {"type": "way", "id": 111, "nodes": [5, 12], "tags": {"highway": "service", "service": "driveway", "access": "no", "motor_vehicle": "destination"}},
+    {"type": "relation", "id": 201, "members": [{"type": "way", "ref": 101, "role": "from"}, {"type": "node", "ref": 2, "role": "via"}, {"type": "way", "ref": 102, "role": "to"}], "tags": {"type": "restriction", "restriction": "no_left_turn"}},
+    {"type": "relation", "id": 202, "members": [{"type": "way", "ref": 101, "role": "from"}, {"type": "node", "ref": 2, "role": "via"}, {"type": "way", "ref": 101, "role": "to"}], "tags": {"type": "restriction", "restriction": "only_straight_on"}},
+    {"type": "relation", "id": 203, "members": [{"type": "way", "ref": 102, "role": "from"}, {"type": "way", "ref": 105, "role": "via"}, {"type": "way", "ref": 106, "role": "to"}], "tags": {"type": "restriction", "restriction": "no_u_turn"}},
+    {"type": "relation", "id": 204, "members": [{"type": "way", "ref": 104, "role": "from"}, {"type": "node", "ref": 3, "role": "via"}, {"type": "way", "ref": 101, "role": "to"}], "tags": {"type": "restriction", "restriction": "no_right_turn", "except": "bus"}},
+    {"type": "relation", "id": 205, "members": [{"type": "way", "ref": 101, "role": "from"}, {"type": "node", "ref": 3, "role": "via"}, {"type": "way", "ref": 104, "role": "to"}], "tags": {"type": "restriction", "restriction": "no_left_turn", "except": "psv;motorcar"}},
+    {"type": "relation", "id": 206, "members": [{"type": "way", "ref": 101, "role": "from"}, {"type": "node", "ref": 2, "role": "via"}, {"type": "way", "ref": 103, "role": "to"}], "tags": {"type": "restriction", "restriction:conditional": "no_left_turn @ (Mo-Fr 07:00-19:00)"}},
+    {"type": "relation", "id": 207, "members": [{"type": "way", "ref": 999, "role": "from"}, {"type": "node", "ref": 2, "role": "via"}, {"type": "way", "ref": 101, "role": "to"}], "tags": {"type": "restriction", "restriction": "no_right_turn"}},
+    {"type": "relation", "id": 208, "members": [{"type": "way", "ref": 101, "role": "from"}, {"type": "node", "ref": 3, "role": "via"}, {"type": "way", "ref": 104, "role": "to"}], "tags": {"type": "restriction", "restriction:hgv": "no_left_turn"}},
+    {"type": "relation", "id": 209, "members": [{"type": "way", "ref": 101, "role": "from"}, {"type": "way", "ref": 103, "role": "from"}, {"type": "node", "ref": 2, "role": "via"}, {"type": "way", "ref": 102, "role": "to"}], "tags": {"type": "restriction", "restriction": "no_entry"}},
+    {"type": "node", "id": 1, "lat": 50.810, "lon": 19.120},
+    {"type": "node", "id": 2, "lat": 50.810, "lon": 19.121},
+    {"type": "node", "id": 3, "lat": 50.810, "lon": 19.122},
+    {"type": "node", "id": 4, "lat": 50.811, "lon": 19.121},
+    {"type": "node", "id": 5, "lat": 50.809, "lon": 19.121},
+    {"type": "node", "id": 7, "lat": 50.8105, "lon": 19.1225},
+    {"type": "node", "id": 8, "lat": 50.8095, "lon": 19.1225},
+    {"type": "node", "id": 9, "lat": 50.811, "lon": 19.122},
+    {"type": "node", "id": 10, "lat": 50.800, "lon": 19.100},
+    {"type": "node", "id": 11, "lat": 50.801, "lon": 19.100},
+    {"type": "node", "id": 12, "lat": 50.8085, "lon": 19.1212}
+  ]
+}

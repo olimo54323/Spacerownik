@@ -1,11 +1,13 @@
 """Inicjalne zasilenie pustej bazy z poziomu aplikacji: warstwy WFS (z cache albo pobrane), bryły LoD1 (z katalogu
-albo pobrana paczka), wysokości budynków i opcjonalnie plan ogólny.
+albo pobrana paczka), wysokości budynków, drogi OSM (z pliku albo pobrane) i opcjonalnie plan ogólny.
 
 Zasilenie działa wyłącznie na pustej bazie, więc nie nadpisze danych i nie wymaga uprawnień administratora.
 Przebieg idzie w wątku w tle, a jego stan odczytuje endpoint. Dwa zasilenia naraz wyklucza stan przebiegu
 (w jednym procesie) i blokada doradcza PostgreSQL (między procesami). Kroki to te same funkcje co w wierszu
 poleceń: `download_layer` (tylko dla warstw bez kompletnego cache), `load_wfs_layer`, `download_package` (tylko bez
-paczki i arkuszy w katalogu), `load_citygml`, `refresh_building_heights` i `load_plan`.
+paczki i arkuszy w katalogu), `load_citygml`, `refresh_building_heights`, `download_roads` (tylko bez pliku dróg),
+`load_osm_roads` i `load_plan`. Nieudane pobranie dróg (przeciążony serwer Overpass) nie przerywa zasilenia:
+pozostałe dane trafiają do bazy, a komunikat stanu mówi, jak dograć drogi później.
 """
 
 import asyncio
@@ -31,9 +33,10 @@ from spacerownik.importers.citygml import (
     package_path,
     sheet_names,
 )
-from spacerownik.importers.load import load_citygml, load_plan, load_wfs_layer
+from spacerownik.importers.load import load_citygml, load_osm_roads, load_plan, load_wfs_layer
+from spacerownik.importers.osm import DEFAULT_OSM_DIR, OsmError, download_roads, roads_path
 from spacerownik.importers.report import ImportReport
-from spacerownik.importers.sources import CityGmlSource, SourcesError, WfsLayer, WfsSource, load_sources
+from spacerownik.importers.sources import CityGmlSource, OsmSource, SourcesError, WfsLayer, WfsSource, load_sources
 from spacerownik.importers.wfs import WfsClient, create_http_client
 from spacerownik.importers.wfs_cache import WfsCache, download_layer
 
@@ -56,6 +59,11 @@ DATABASE_RETRY_S = 2.0
 # Nazwa kroku i wyniku przeliczenia wysokości budynków (spacerownik.budynek_wysokosc)
 HEIGHTS_STEP = "wysokości budynków"
 NOT_EMPTY_MESSAGE = "Baza ma już dane; zasilenie działa tylko na pustej bazie. Aktualizacja: spacerownik-import."
+# Komunikat stanu po nieudanym pobraniu dróg OSM (zasilenie kończy się bez nich)
+OSM_SKIPPED_MESSAGE = (
+    "Drogi OSM pominięte – nie udało się ich pobrać ({error}). Później: spacerownik-import osm-download "
+    "i spacerownik-import osm albo plik z Overpass Turbo w {path}."
+)
 
 
 class ImportStatus(StrEnum):
@@ -147,6 +155,8 @@ class InitialImportConfig:
     plan_dane_badawcze: bool = True
     # Katalog paczki LoD1 (data/citygml/2464.zip) albo arkuszy .gml; używany, gdy sources.toml ma sekcję [citygml]
     citygml_dir: Path = DEFAULT_CITYGML_DIR
+    # Katalog pliku dróg OSM (data/osm/drogi.json); używany, gdy sources.toml ma sekcję [osm]
+    osm_dir: Path = DEFAULT_OSM_DIR
 
 
 def is_database_empty(conn: psycopg.Connection) -> bool:
@@ -179,6 +189,8 @@ class InitialImportRunner:
         self._connect = connect
         self._http_client_factory = http_client_factory
         self._thread: threading.Thread | None = None
+        # Uwagi przebiegu zakończonego mimo pominiętego kroku (komunikat stanu "done")
+        self._notes: list[str] = []
 
     def start(self, *, wait_for_database_s: float = 0.0) -> bool:
         """Startuje zasilenie w tle; False, gdy poprzednie jeszcze trwa."""
@@ -196,6 +208,7 @@ class InitialImportRunner:
             self._thread.join(timeout)
 
     def _run(self, wait_for_database_s: float) -> None:
+        self._notes = []
         try:
             self._import(wait_for_database_s)
         except DatabaseNotEmptyError as error:
@@ -206,7 +219,7 @@ class InitialImportRunner:
             logger.exception("Zasilenie bazy nie powiodło się")
             self.state.finish(ImportStatus.FAILED, str(error))
         else:
-            self.state.finish(ImportStatus.DONE)
+            self.state.finish(ImportStatus.DONE, " ".join(self._notes) or None)
 
     def _import(self, wait_for_database_s: float) -> None:
         config = self.config
@@ -237,6 +250,8 @@ class InitialImportRunner:
                 heights = refresh_building_heights(conn)
                 saved = heights.lod1 + heights.domyslna
                 self.state.add_result(StepResult(HEIGHTS_STEP, saved, saved, 0, 0, heights.duration_s))
+                if sources.osm is not None:
+                    self._import_osm(conn, sources.osm)
                 if config.plan_file is not None:
                     self.state.set_step(f"import planu {config.plan_file.name}")
                     report = load_plan(conn, config.plan_file, sources.plan.axis_order, config.plan_dane_badawcze)
@@ -275,6 +290,25 @@ class InitialImportRunner:
         self.state.set_step(f"import citygml {path.name}")
         report = load_citygml(conn, path, source.axis_order)
         self.state.add_result(StepResult.from_report(f"citygml {path.name}", report))
+
+    def _import_osm(self, conn: psycopg.Connection, source: OsmSource) -> None:
+        path = roads_path(source, self.config.osm_dir)
+        if not path.is_file():
+            self.state.set_step(f"pobieranie osm {path.name}")
+            try:
+                asyncio.run(self._download_osm(source))
+            # Przeciążony Overpass nie może zablokować zasilenia: po nim baza nie jest pusta i nie da się go powtórzyć
+            except (OsmError, httpx2.HTTPStatusError, httpx2.TransportError, OSError) as error:
+                logger.warning("Drogi OSM pominięte w zasileniu: %s", error)
+                self._notes.append(OSM_SKIPPED_MESSAGE.format(error=error, path=path))
+                return
+        self.state.set_step(f"import osm {path.name}")
+        report, _ = load_osm_roads(conn, path, source)
+        self.state.add_result(StepResult.from_report(f"osm {path.name}", report))
+
+    async def _download_osm(self, source: OsmSource) -> None:
+        async with self._http_client_factory() as http:
+            await download_roads(http, source, self.config.osm_dir)
 
     async def _download_citygml(self, source: CityGmlSource) -> None:
         # Bez postępu: stan zasilenia liczy strony WFS, a paczka to jeden plik (ok. 14 MB)

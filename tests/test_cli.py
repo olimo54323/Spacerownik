@@ -12,6 +12,7 @@ import pytest
 from spacerownik.db.heights import HeightSummary
 from spacerownik.importers import cli
 from spacerownik.importers.crs import AxisOrder
+from spacerownik.importers.osm import RoadSummary
 from spacerownik.importers.report import ImportReport
 
 ROOT = Path(__file__).parents[1]
@@ -362,3 +363,72 @@ def test_heights_command_refreshes_heights(heights, capsys):
 
     assert len(heights) == 1
     assert capsys.readouterr().out == HEIGHTS_LINE + "\n"
+
+
+# --- drogi OSM ---
+
+OSM_SAMPLE = Path(__file__).parent / "data" / "osm_drogi.json"
+
+
+def _overpass(request: httpx2.Request) -> httpx2.Response:
+    """Atrapa Overpass: próbka dróg jako odpowiedź na zapytanie POST."""
+    assert request.method == "POST"
+    return httpx2.Response(200, content=OSM_SAMPLE.read_bytes())
+
+
+def test_sources_lists_osm_section(capsys):
+    assert cli.main(["sources", "--sources", str(ROOT / "sources.toml")]) == 0
+
+    assert "osm: relacja 2831099, plik drogi.json, https://overpass-api.de/api/interpreter" in capsys.readouterr().out
+
+
+def test_osm_download_saves_file_once(tmp_path, capsys):
+    arguments = ["osm-download", "--sources", str(ROOT / "sources.toml"), "--dir", str(tmp_path)]
+
+    assert cli.main(arguments, http_client_factory=_client_factory(_overpass)) == 0
+    assert cli.main(arguments, http_client_factory=_client_factory(_no_request)) == 0
+
+    out = capsys.readouterr().out
+    assert f"osm: plik pobrany: {tmp_path / 'drogi.json'}" in out
+    assert "osm: plik już pobrany (od nowa: --refresh)" in out
+
+
+def test_osm_imports_downloaded_file_or_given_path(tmp_path, monkeypatch, capsys):
+    (tmp_path / "drogi.json").write_bytes(OSM_SAMPLE.read_bytes())
+    calls = []
+
+    def fake_load_osm_roads(conn, path, source):
+        calls.append((path, source.area_relation))
+        return _report(warnings=1), RoadSummary(wezly=10, krawedzie=10, zakazy=6)
+
+    monkeypatch.setattr(cli, "load_osm_roads", fake_load_osm_roads)
+    sources = ["--sources", str(ROOT / "sources.toml")]
+
+    assert cli.main(["osm", *sources, "--dir", str(tmp_path)], connect=_fake_database) == 0
+    assert cli.main(["osm", str(OSM_SAMPLE), *sources], connect=_fake_database) == 0
+
+    assert calls == [(tmp_path / "drogi.json", 2831099), (OSM_SAMPLE, 2831099)]
+    out = capsys.readouterr().out
+    assert "osm drogi.json: odczytane 5" in out
+    assert "osm osm_drogi.json: odczytane 5" in out
+    assert "sieć drogowa: węzły 10, krawędzie 10, zakazy skrętu 6" in out
+
+
+@pytest.mark.parametrize(
+    ("content", "message"),
+    [(None, "Brak pliku dróg OSM"), ("<html>Przerwa</html>", "nie jest odpowiedzią JSON Overpass")],
+)
+def test_osm_with_missing_or_invalid_file_is_an_error_before_connecting(tmp_path, capsys, content, message):
+    if content is not None:
+        (tmp_path / "drogi.json").write_text(content, encoding="utf-8")
+    arguments = ["osm", "--sources", str(ROOT / "sources.toml"), "--dir", str(tmp_path)]
+
+    assert cli.main(arguments, connect=_no_database) == 1
+
+    assert message in capsys.readouterr().err
+
+
+def test_osm_requires_osm_section_in_sources(options, capsys):
+    assert cli.main(["osm", str(OSM_SAMPLE), "--sources", options[1]], connect=_no_database) == 1
+
+    assert "Brak sekcji [osm]" in capsys.readouterr().err

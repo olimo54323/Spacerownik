@@ -114,12 +114,28 @@ class CityGmlSource(_Config):
         return self.url.rpartition("/")[2] if self.url else None
 
 
+class OsmSource(_Config):
+    """Drogi OpenStreetMap z Overpass API: obszar (relacja granicy) i klasy dróg dostępnych dla samochodów."""
+
+    # Adres interpretera Overpass (jeden serwer, jedno zapytanie o cały obszar)
+    url: str = Field(pattern=r"^https?://")
+    # Identyfikator relacji granicy administracyjnej w OSM (obszar Overpass to 3600000000 + ten numer)
+    area_relation: int = Field(gt=0)
+    # Klasy highway bez przyrostka _link (warianty _link są dodawane do zapytania)
+    highway: tuple[SafeName, ...] = Field(min_length=1)
+    # Plik pobranych danych w katalogu data/osm; ta sama nazwa dla eksportu z Overpass Turbo
+    file_name: str = Field(default="drogi.json", pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]*\.json$")
+    # Limit czasu zapytania po stronie serwera ([timeout:N] w zapytaniu)
+    timeout_s: int = Field(default=300, gt=0)
+
+
 class Sources(_Config):
     """Wszystkie źródła z pliku konfiguracji."""
 
     wfs: tuple[WfsSource, ...] = ()
     plan: PlanSource | None = None
     citygml: CityGmlSource | None = None
+    osm: OsmSource | None = None
 
     @model_validator(mode="after")
     def _source_names_are_unique(self) -> Self:

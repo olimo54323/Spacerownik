@@ -146,6 +146,38 @@ BUDYNEK_LOD1 = TableSpec(
     "geom",
 )
 
+# Sieć drogowa z OpenStreetMap (spacerownik.importers.osm): węzły grafu, odcinki dróg i zakazy skrętu
+DROGA_WEZEL = TableSpec("spacerownik", "droga_wezel", ("id_wezla", "geom"), "geom")
+
+DROGA_KRAWEDZ = TableSpec(
+    "spacerownik",
+    "droga_krawedz",
+    (
+        "id_drogi",
+        "czesc",
+        "wezel_od",
+        "wezel_do",
+        "klasa",
+        "nazwa",
+        "numer",
+        "przod",
+        "tyl",
+        "predkosc_kmh",
+        "zrodlo_predkosci",
+        "przejazd",
+        "dlugosc_m",
+        "geom",
+    ),
+    "geom",
+)
+
+DROGA_ZAKAZ = TableSpec(
+    "spacerownik",
+    "droga_zakaz",
+    ("id_relacji", "rodzaj", "droga_od", "via_wezel", "via_drogi", "droga_do"),
+    None,
+)
+
 # Profile funkcjonalne stref planu ogólnego (nie ma ich w GeoBench); powiązane ze strefą przez akt i lokalny_id
 STREFA_PROFIL = TableSpec(
     "spacerownik",

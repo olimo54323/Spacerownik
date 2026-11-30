@@ -18,6 +18,8 @@ services:
       SPACEROWNIK_CACHE_DIR: ${SPACEROWNIK_CACHE_DIR:-data/cache}
       # Katalog paczki LoD1 (pobieranej przy zasileniu, gdy jej brak) albo arkuszy .gml; CI wskazuje katalog z próbką
       SPACEROWNIK_CITYGML_DIR: ${SPACEROWNIK_CITYGML_DIR:-data/citygml}
+      # Katalog pliku dróg OSM (pobieranego z Overpass przy zasileniu, gdy go brak); CI wskazuje katalog z próbką
+      SPACEROWNIK_OSM_DIR: ${SPACEROWNIK_OSM_DIR:-data/osm}
     ports:
       - "${APP_PORT:-8000}:8000"
     volumes:

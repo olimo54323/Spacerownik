@@ -75,3 +75,14 @@ axis_order = "east_north"
 # Wzorzec: https://opendata.geoportal.gov.pl/InneDane/Budynki3D/LOD1/<rok>/<woj>/<teryt>.zip
 # (rok 2024, 2022, 2021; dla 2019 nazwa pliku <teryt>_gml.zip); plik trafia do data/citygml/<nazwa z adresu>
 url = "https://opendata.geoportal.gov.pl/InneDane/Budynki3D/LOD1/2024/24/2464.zip"
+
+# Drogi OpenStreetMap do tras samochodowych (© OpenStreetMap contributors, licencja ODbL): jedno zapytanie Overpass
+# o całe miasto, zapisane w data/osm/<file_name> i bez --refresh nie pobierane ponownie. Publiczny serwer bywa
+# przeciążony – zamiast pobierania można zapisać pod tą nazwą eksport "raw OSM data" (JSON) z Overpass Turbo.
+[osm]
+url = "https://overpass-api.de/api/interpreter"
+# Relacja granicy gminy miejskiej Częstochowa (admin_level=7, teryt:terc=2464011); 2132438 to powiat
+area_relation = 2831099
+# Klasy highway dostępne dla samochodów (jak w VRP); warianty _link są dodawane automatycznie
+highway = ["motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential", "service", "living_street"]
+file_name = "drogi.json"

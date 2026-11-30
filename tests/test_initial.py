@@ -1,5 +1,6 @@
 """Testy przebiegu inicjalnego zasilenia bazy bez bazy i sieci: kroki bazodanowe podmienione, usługa WFS atrapą."""
 
+import functools
 import io
 import shutil
 import threading
@@ -23,12 +24,16 @@ from spacerownik.importers.initial import (
     InitialImportState,
     StepResult,
 )
+from spacerownik.importers.osm import RoadSummary, download_roads
 from spacerownik.importers.report import ImportReport
 
 DATA = Path(__file__).parent / "data"
 PLAN = DATA / "plan_ogolny.gml"
 CITYGML_SHEET = DATA / "citygml_lod1.gml"
 CITYGML_URL = "https://example.com/LOD1/2464.zip"
+OSM_SAMPLE = DATA / "osm_drogi.json"
+OVERPASS_URL = "https://example.com/api/interpreter"
+OSM_SECTION = f'\n[osm]\nurl = "{OVERPASS_URL}"\narea_relation = 1\nhighway = ["primary", "residential"]\n'
 SOURCES = """
 [[wfs]]
 name = "test"
@@ -56,14 +61,21 @@ axis_order = "north_east"
 class FakeService:
     """Atrapa usługi WFS (5 obiektów warstwy z żądania) i serwera paczki LoD1 (ZIP z arkuszem próbki); liczy żądania."""
 
-    def __init__(self) -> None:
+    def __init__(self, overpass_status: int = 200) -> None:
         self.requests = 0
         self.packages = 0
+        self.overpass = 0
+        # Kod odpowiedzi atrapy Overpass (np. 504 – przeciążony serwer)
+        self.overpass_status = overpass_status
 
     def __call__(self, request: httpx2.Request) -> httpx2.Response:
         if str(request.url) == CITYGML_URL:
             self.packages += 1
             return httpx2.Response(200, content=_citygml_zip())
+        if str(request.url) == OVERPASS_URL:
+            self.overpass += 1
+            content = OSM_SAMPLE.read_bytes() if self.overpass_status == 200 else b""
+            return httpx2.Response(self.overpass_status, content=content)
         self.requests += 1
         type_name = request.url.params["TYPENAMES"].partition(":")[2]
         start, count = int(request.url.params["STARTINDEX"]), int(request.url.params["COUNT"])
@@ -94,6 +106,7 @@ class FakeDatabase:
         self.loaded: list[str] = []
         self.plans: list[tuple] = []
         self.citygml: list[tuple] = []
+        self.roads: list[Path] = []
         # Kolejność kroków zapisu w przebiegu
         self.steps: list[str] = []
         self.unlocked = 0
@@ -104,6 +117,7 @@ class FakeDatabase:
         monkeypatch.setattr(initial, "load_citygml", self.load_citygml)
         monkeypatch.setattr(initial, "refresh_building_heights", self.refresh_building_heights)
         monkeypatch.setattr(initial, "load_plan", self.load_plan)
+        monkeypatch.setattr(initial, "load_osm_roads", self.load_osm_roads)
 
     def _unlock(self, conn) -> None:
         self.unlocked += 1
@@ -130,6 +144,13 @@ class FakeDatabase:
         self.plans.append((path, axis_order, dane_badawcze))
         self.steps.append("plan")
         return ImportReport(read=5, saved=4)
+
+    def load_osm_roads(self, conn, path, source) -> tuple[ImportReport, RoadSummary]:
+        # Import czyta plik dróg, więc musi już być na dysku
+        assert path.is_file()
+        self.roads.append(path)
+        self.steps.append("osm")
+        return ImportReport(read=20, saved=10), RoadSummary(wezly=10, krawedzie=10, zakazy=6)
 
 
 @pytest.fixture
@@ -246,6 +267,52 @@ def test_citygml_without_sheets_and_url_fails_before_connecting(config, tmp_path
 
     assert snapshot.status is ImportStatus.FAILED
     assert snapshot.message.startswith("Brak arkuszy CityGML w ")
+
+
+def _osm_config(config: InitialImportConfig, tmp_path: Path) -> InitialImportConfig:
+    """Konfiguracja z sekcją [osm] w pliku źródeł i planem; katalog dróg w tmp_path."""
+    sources = tmp_path / "sources_osm.toml"
+    sources.write_text(SOURCES + OSM_SECTION, encoding="utf-8")
+    return InitialImportConfig(sources, config.cache_dir, plan_file=PLAN, osm_dir=tmp_path / "osm")
+
+
+def test_missing_roads_are_downloaded_once_and_imported_after_heights_before_plan(config, monkeypatch, tmp_path):
+    database = FakeDatabase(monkeypatch)
+    service = FakeService()
+    osm_config = _osm_config(config, tmp_path)
+
+    first = _run(InitialImportRunner(osm_config, _connect, service.factory()))
+    # Pobrany plik i cache zostają: drugi przebieg bez sieci
+    second = _run(InitialImportRunner(osm_config, _connect, _no_network))
+
+    roads = tmp_path / "osm" / "drogi.json"
+    assert first.status is ImportStatus.DONE, first.message
+    assert second.status is ImportStatus.DONE, second.message
+    assert (first.message, service.overpass) == (None, 1)
+    assert database.roads == [roads, roads]
+    assert database.steps[:4] == ["dzialki", "budynki", "wysokosci", "osm"]
+    assert database.steps[4] == "plan"
+    assert [result.name for result in first.results][-2:] == ["osm drogi.json", "plan plan_ogolny.gml"]
+    assert first.results[-2].saved == 10
+
+
+def test_busy_overpass_does_not_stop_initial_import(config, monkeypatch, tmp_path):
+    database = FakeDatabase(monkeypatch)
+    # Bez przerw między próbami, żeby test był szybki
+    monkeypatch.setattr(initial, "download_roads", functools.partial(download_roads, retry_delays=(0.0, 0.0)))
+    service = FakeService(overpass_status=504)
+
+    snapshot = _run(InitialImportRunner(_osm_config(config, tmp_path), _connect, service.factory()))
+
+    assert snapshot.status is ImportStatus.DONE, snapshot.message
+    assert service.overpass == 3
+    assert database.roads == []
+    # Plan po drogach i tak trafia do bazy, a komunikat mówi, jak dograć drogi
+    assert database.plans
+    assert "osm drogi.json" not in [result.name for result in snapshot.results]
+    assert snapshot.message.startswith("Drogi OSM pominięte – nie udało się ich pobrać (")
+    assert "spacerownik-import osm-download" in snapshot.message
+    assert list((tmp_path / "osm").iterdir()) == []
 
 
 def test_database_with_data_is_skipped_without_changes(config, monkeypatch):
