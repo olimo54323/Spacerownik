@@ -19,6 +19,7 @@ from pydantic import BaseModel
 # get_pool i get_initial_import są też importowane z tego modułu (testy podmieniają je w dependency_overrides)
 from spacerownik.api.deps import DB_TIMEOUT_S, get_initial_import, get_pool
 from spacerownik.api.map import router as map_router
+from spacerownik.api.route import router as route_router
 from spacerownik.config import Settings, get_settings
 from spacerownik.db.pool import create_pool
 from spacerownik.importers.initial import (
@@ -32,6 +33,7 @@ from spacerownik.importers.initial import (
     is_database_empty,
 )
 from spacerownik.importers.sources import SourcesError
+from spacerownik.routing.graph import GraphCache
 
 # Ile sekund /api/health czeka na wolne połączenie z bazą, zanim zgłosi jej niedostępność
 HEALTH_DB_TIMEOUT_S = DB_TIMEOUT_S
@@ -61,6 +63,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     pool = create_pool(settings)
     app.state.pool = pool
     app.state.initial_import = create_initial_import(settings)
+    # Graf wczytywany z bazy przy pierwszym wyznaczaniu trasy
+    app.state.graph_cache = GraphCache()
     if settings.initial_import:
         # W tle: serwer przyjmuje żądania od razu, a przy bazie z danymi zasilenie kończy się stanem "skipped"
         app.state.initial_import.start(wait_for_database_s=INITIAL_IMPORT_DB_WAIT_S)
@@ -79,6 +83,7 @@ app = FastAPI(
 
 
 app.include_router(map_router)
+app.include_router(route_router)
 
 
 @app.exception_handler(PoolTimeout)
