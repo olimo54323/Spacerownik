@@ -137,6 +137,21 @@ def test_interface_has_walk_mode_with_settings_dialog_and_minimap():
     assert 'map.querySourceFeatures("budynki", { sourceLayer: "budynki" })' in script
 
 
+def test_interface_has_color_settings_dark_theme_and_import_banner():
+    page = _get("/")[1].decode("utf-8")
+    script = _get("/app.js")[1].decode("utf-8")
+    style = _get("/style.css")[1].decode("utf-8")
+
+    # Zakładka Kolorystyka i wybór motywu w zakładce Ogólne
+    assert 'id="settings-colors"' in page and 'id="colors-reset"' in page
+    assert re.findall(r'name="theme" value="(\w+)"', page) == ["system", "light", "dark"]
+    assert '"spacerownik.colorSettings"' in script
+    assert 'window.matchMedia("(prefers-color-scheme: dark)")' in script
+    assert "body.dark {" in style and "color-scheme: dark;" in style
+    # Baner zasilenia podaje wysokości budynków osobno od liczby obiektów
+    assert 'const HEIGHTS_STEP = "wysokości budynków";' in script
+
+
 # --- wyszukiwarka ---
 
 
@@ -177,6 +192,18 @@ def test_detail_search_rejects_unknown_field(samples):
     status, _, _ = _get("/api/search/pog", profil="KPT-MPZP-U")
 
     assert status == 422
+
+
+def test_building_kind_from_kst_dictionary_in_panel_list_and_search(samples):
+    # Budynek 1 z próbek ma rodzaj m; słownik KŚT tworzy sql/schema.sql przy starcie bazy
+    kinds = {entry["value"]: entry for entry in _json("/api/dictionary/rodzaje_budynkow")}
+    found = _json("/api/search/budynek", rodzaj="m")
+
+    assert kinds["m"]["label"] == "mieszkalny (m)" and kinds["m"]["count"] >= 1
+    assert BUILDING_ID in [result["id"] for result in found]
+    assert _json("/api/building", id=BUILDING_ID)["rodzaj_nazwa"] == "mieszkalny"
+    [on_parcel] = [b for b in _json("/api/parcel", id=PARCEL_ID)["buildings"] if b["id_budynku"] == BUILDING_ID]
+    assert (on_parcel["rodzaj"], on_parcel["rodzaj_nazwa"]) == ("m", "mieszkalny")
 
 
 def test_dictionaries_list_symbols_and_profiles(samples):
