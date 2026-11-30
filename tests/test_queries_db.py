@@ -201,6 +201,28 @@ def test_building_has_height_with_its_source(conn):
     assert (without_height.wysokosc_m, without_height.zrodlo_wysokosci) == (None, None)
 
 
+def test_building_kind_name_from_kst_dictionary(conn):
+    # Próbki: budynek 1 – m, 2 – g, 3 – i; kod spoza słownika zostaje bez nazwy
+    conn.execute("UPDATE public.budynek SET rodzaj = 'x' WHERE id_budynku = '246401_1.9999.3_BUD'")
+    kinds = {
+        number: (found.rodzaj, found.rodzaj_nazwa)
+        for number in (1, 2, 3)
+        if (found := building(conn, f"246401_1.9999.{number}_BUD"))
+    }
+    [on_parcel] = parcel_details(conn, "246401_1.9999.1").buildings
+
+    assert kinds == {1: ("m", "mieszkalny"), 2: ("g", "produkcyjny, usługowy i gospodarczy"), 3: ("x", None)}
+    assert (on_parcel.rodzaj, on_parcel.rodzaj_nazwa) == ("m", "mieszkalny")
+    # Kod spoza słownika w liście wartości z samym kodem jako etykietą
+    assert ("x", "x", 1) in [(e.value, e.label, e.count) for e in entries(conn, Dictionary.RODZAJE_BUDYNKOW)]
+
+
+def test_building_filter_by_kst_kind(conn):
+    assert [r.id for r in filters.buildings(conn, BuildingFilter(rodzaj="g"))] == ["246401_1.9999.2_BUD"]
+    assert [r.id for r in filters.buildings(conn, BuildingFilter(rodzaj="m", obreb="9999"))] == ["246401_1.9999.1_BUD"]
+    assert filters.buildings(conn, BuildingFilter(rodzaj="b")) == []
+
+
 def test_parcel_buildings_have_height(conn):
     [found] = parcel_details(conn, "246401_1.9999.1").buildings
 
@@ -461,6 +483,15 @@ def test_plan_filter(conn, where, expected):
         (Dictionary.PROFILE_PODSTAWOWE, None, [("KPT-MPZP-U", "teren usług", 1)]),
         (Dictionary.PROFILE_DODATKOWE, None, [("KPT-MPZP-ZP", "teren zieleni urządzonej", 1)]),
         (Dictionary.RODZAJE_REGULACJI, None, [("ObszarUzupelnieniaZabudowy", "ObszarUzupelnieniaZabudowy", 1)]),
+        (
+            Dictionary.RODZAJE_BUDYNKOW,
+            None,
+            [
+                ("i", "budynek niemieszkalny (i)", 1),
+                ("m", "mieszkalny (m)", 1),
+                ("g", "produkcyjny, usługowy i gospodarczy (g)", 1),
+            ],
+        ),
     ],
 )
 def test_dictionary_entries_with_counts(conn, dictionary, parent, expected):

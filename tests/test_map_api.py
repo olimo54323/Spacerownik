@@ -325,6 +325,21 @@ def test_address_and_building_detail_search(client, calls):
     ]
 
 
+def test_building_kind_filter_and_dictionary_of_kinds(client, calls):
+    calls.result = []
+
+    client().get("/api/search/budynek", params={"rodzaj": "m"})
+    client().get("/api/dictionary/rodzaje_budynkow")
+
+    assert calls == [
+        ("buildings", BuildingFilter(rodzaj="m"), 50),
+        ("entries", Dictionary.RODZAJE_BUDYNKOW, None),
+    ]
+    # Nazwa rodzaju ze słownika KŚT w panelu budynku i na liście budynków działki
+    assert "rodzaj_nazwa" in map_api.BuildingResponse.model_fields
+    assert "rodzaj_nazwa" in map_api.ParcelBuildingResponse.model_fields
+
+
 def test_dictionary_with_parent(client, calls):
     calls.result = [DictionaryEntry("0095", "0095 Śródmieście", 1234)]
 

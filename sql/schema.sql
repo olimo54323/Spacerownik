@@ -223,3 +223,24 @@ CREATE TABLE spacerownik.budynek_wysokosc (
     CONSTRAINT ck_budynek_wysokosc_wysokosc_m CHECK (wysokosc_m > 0),
     CONSTRAINT ck_budynek_wysokosc_zrodlo CHECK (zrodlo IN ('lod1', 'domyslna'))
 );
+
+-- Słownik rodzajów budynków według KŚT (kod w budynek.rodzaj z WFS EGiB): nazwa do wyświetlenia i nazwa wartości
+-- z modelu danych EGiB. Bez klucza obcego z tabeli budynek, bo import budynków robi TRUNCATE
+CREATE TABLE spacerownik.rodzaj_budynku (
+    kod character varying(10) NOT NULL,
+    nazwa character varying(100) NOT NULL,
+    nazwa_kst character varying(100) NOT NULL,
+    CONSTRAINT pk_rodzaj_budynku PRIMARY KEY (kod)
+);
+
+INSERT INTO spacerownik.rodzaj_budynku (kod, nazwa, nazwa_kst) VALUES
+    ('m', 'mieszkalny', 'mieszkalny'),
+    ('g', 'produkcyjny, usługowy i gospodarczy', 'produkcyjnyUslugowyIGospodarczy'),
+    ('t', 'transportu i łączności', 'transportuILacznosci'),
+    ('k', 'oświaty, nauki i kultury oraz sportu', 'oswiatyNaukiIKulturyOrazSportu'),
+    ('z', 'szpitala i inne budynki opieki zdrowotnej', 'szpitalaIInneBudynkiOpiekiZdrowotnej'),
+    ('b', 'biurowy', 'biurowy'),
+    ('h', 'handlowo-usługowy', 'handlowoUslugowy'),
+    ('p', 'przemysłowy', 'przemyslowy'),
+    ('s', 'zbiornik, silos i budynek magazynowy', 'zbiornikSilosIBudynekMagazynowy'),
+    ('i', 'budynek niemieszkalny', 'budynekNiemieszkalny');

@@ -51,6 +51,8 @@ class BuildingFilter:
     # Adres budynku: punkt adresowy w obrysie albo najbliższy (jak w szybkim wyszukiwaniu)
     ulica: str | None = None
     numer_adresu: str | None = None
+    # Kod rodzaju KŚT (budynek.rodzaj), np. "m"
+    rodzaj: str | None = None
 
 
 class PlanObject(StrEnum):
@@ -192,6 +194,9 @@ def buildings(conn: psycopg.Connection, where: BuildingFilter, limit: int = DEFA
     if numer := _filled(where.numer):
         conditions.append("split_part(split_part(b.id_budynku, '.', 3), '_', 1) = %(numer)s")
         params["numer"] = numer
+    if rodzaj := _filled(where.rodzaj):
+        conditions.append("b.rodzaj = %(rodzaj)s")
+        params["rodzaj"] = rodzaj
     address: list[str] = []
     if ulica := _filled(where.ulica):
         address.append(_street_condition(params, ulica))

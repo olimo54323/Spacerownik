@@ -8,7 +8,7 @@ import psycopg
 from psycopg.rows import class_row
 
 from spacerownik.queries import POINT_2180, geojson
-from spacerownik.queries.buildings import HEIGHT_COLUMNS, HEIGHT_JOIN
+from spacerownik.queries.buildings import HEIGHT_COLUMNS, HEIGHT_JOIN, KIND_COLUMN, KIND_JOIN
 from spacerownik.queries.plan import zone_profiles
 
 # Części działki mniejsze niż to pole (m²) to styki granic i niedokładności rysunku, nie fragment strefy
@@ -40,6 +40,8 @@ class ParcelBuilding:
     # Jak w Building: wysokość i źródło ("lod1", "domyslna"); None bez przeliczonej wysokości
     wysokosc_m: Decimal | None = None
     zrodlo_wysokosci: str | None = None
+    # Jak w Building: nazwa rodzaju ze słownika KŚT
+    rodzaj_nazwa: str | None = None
 
 
 @dataclass(frozen=True)
@@ -121,10 +123,11 @@ def parcel_details(conn: psycopg.Connection, id_dzialki: str) -> ParcelDetails |
     with conn.cursor(row_factory=class_row(ParcelBuilding)) as cursor:
         buildings = cursor.execute(
             f"""
-            SELECT b.id_budynku, b.rodzaj, b.kondygnacje_nadziemne, ST_Area(b.geom) AS pole_m2, {HEIGHT_COLUMNS}
+            SELECT b.id_budynku, b.rodzaj, b.kondygnacje_nadziemne, ST_Area(b.geom) AS pole_m2, {HEIGHT_COLUMNS},
+                   {KIND_COLUMN}
             FROM public.dzialka d
             JOIN public.budynek b ON ST_Intersects(b.geom, d.geom) AND ST_Contains(d.geom, ST_PointOnSurface(b.geom))
-            {HEIGHT_JOIN}
+            {HEIGHT_JOIN} {KIND_JOIN}
             WHERE d.id_dzialki = %(id)s
             ORDER BY b.id_budynku
             """,

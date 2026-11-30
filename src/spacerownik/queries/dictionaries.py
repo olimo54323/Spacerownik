@@ -1,5 +1,5 @@
 """Listy wartości do pól wyszukiwania szczegółowego (miejscowości, ulice, jednostki, obręby, symbole stref,
-profile, rodzaje regulacji) z liczbą obiektów, wyliczane z danych w bazie.
+profile, rodzaje regulacji, rodzaje budynków) z liczbą obiektów, wyliczane z danych w bazie.
 """
 
 from dataclasses import dataclass
@@ -23,6 +23,7 @@ class Dictionary(StrEnum):
     PROFILE_PODSTAWOWE = "profile_podstawowe"
     PROFILE_DODATKOWE = "profile_dodatkowe"
     RODZAJE_REGULACJI = "rodzaje_regulacji"
+    RODZAJE_BUDYNKOW = "rodzaje_budynkow"
 
 
 @dataclass(frozen=True)
@@ -95,6 +96,16 @@ _QUERIES = {
         FROM public.regulacja r
         GROUP BY r.rodzaj
         ORDER BY r.rodzaj
+    """,
+    # Kody z danych (także spoza słownika KŚT – wtedy etykietą jest sam kod), np. "mieszkalny (m)"
+    Dictionary.RODZAJE_BUDYNKOW: """
+        SELECT b.rodzaj AS value, coalesce(rk.nazwa || ' (' || b.rodzaj || ')', b.rodzaj) AS label,
+               count(*) AS count
+        FROM public.budynek b
+        LEFT JOIN spacerownik.rodzaj_budynku rk ON rk.kod = b.rodzaj
+        WHERE b.rodzaj IS NOT NULL
+        GROUP BY b.rodzaj, rk.nazwa
+        ORDER BY label
     """,
 }
 

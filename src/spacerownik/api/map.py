@@ -76,6 +76,8 @@ class ParcelBuildingResponse(_FromQuery):
     wysokosc_m: float | None = None
     # "lod1" (bryła modelu 3D) albo "domyslna" (mediana wysokości budynków tego samego rodzaju)
     zrodlo_wysokosci: str | None = None
+    # Nazwa rodzaju ze słownika KŚT, np. "mieszkalny"; None dla kodu spoza słownika
+    rodzaj_nazwa: str | None = None
 
 
 class ZonePartResponse(_FromQuery):
@@ -179,6 +181,8 @@ class BuildingResponse(_FromQuery):
     wysokosc_m: float | None = None
     # "lod1" (bryła modelu 3D) albo "domyslna" (mediana wysokości budynków tego samego rodzaju)
     zrodlo_wysokosci: str | None = None
+    # Nazwa rodzaju ze słownika KŚT, np. "mieszkalny"; None dla kodu spoza słownika
+    rodzaj_nazwa: str | None = None
 
 
 class ZoneResponse(_FromQuery):
@@ -377,6 +381,7 @@ class BuildingFilterQuery(_Filter):
     numer: str | None = Field(None, max_length=50, description="Numer budynku w obrębie z identyfikatora")
     ulica: str | None = Field(None, max_length=200, description="Ulica adresu budynku albo jej fragment")
     numer_adresu: str | None = Field(None, max_length=50, description="Numer porządkowy adresu albo jego początek")
+    rodzaj: str | None = Field(None, max_length=10, description="Kod rodzaju KŚT, np. m (mieszkalny)")
 
 
 class PlanFilterQuery(_Filter):
@@ -433,7 +438,7 @@ def search_parcels(pool: Pool, query: Annotated[ParcelFilterQuery, Query()]) -> 
     responses=FILTER_RESPONSES,
 )
 def search_buildings(pool: Pool, query: Annotated[BuildingFilterQuery, Query()]) -> list[search.SearchResult]:
-    """Budynki po identyfikatorze (początek, jednostka, obręb, numer) i adresie; pola łączy AND."""
+    """Budynki po identyfikatorze (początek, jednostka, obręb, numer), adresie i rodzaju KŚT; pola łączy AND."""
     return _query(pool, filters.buildings, _where(filters.BuildingFilter, query), query.limit)
 
 
@@ -468,7 +473,7 @@ def dictionary(
     parent: Annotated[str | None, Query(max_length=50, description="Miejscowość (ulice), jednostka (obręby)")] = None,
 ) -> list[dictionaries.DictionaryEntry]:
     """Wartości z liczbą obiektów: miejscowości, ulice, jednostki, obręby, symbole stref, profile podstawowe
-    i dodatkowe, rodzaje regulacji."""
+    i dodatkowe, rodzaje regulacji, rodzaje budynków KŚT."""
     return _query(pool, dictionaries.entries, name, parent)
 
 

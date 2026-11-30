@@ -77,3 +77,11 @@ def test_building_height_checks_value_and_source(connection, wysokosc, zrodlo):
             "INSERT INTO spacerownik.budynek_wysokosc (id_budynku, wysokosc_m, zrodlo) VALUES ('B1', %s, %s)",
             (wysokosc, zrodlo),
         )
+
+
+def test_building_kind_dictionary_has_all_kst_codes(connection):
+    rows = dict(connection.execute("SELECT kod, nazwa_kst FROM spacerownik.rodzaj_budynku").fetchall())
+
+    # Kody rodzajów budynków z WFS EGiB Częstochowy (wszystkie występują w danych)
+    assert set(rows) == set("mgtkzbhpsi")
+    assert (rows["m"], rows["i"]) == ("mieszkalny", "budynekNiemieszkalny")

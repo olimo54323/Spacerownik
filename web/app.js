@@ -241,6 +241,8 @@ const number = (value, digits = 0) =>
 const area = (value) => (value === null || value === undefined ? "—" : `${number(value, value < 100 ? 1 : 0)} m²`);
 const height = (value) => (value === null || value === undefined ? "—" : `${number(value, 2)} m`);
 const heightSource = (value) => HEIGHT_SOURCES[value] ?? "—";
+// Rodzaj budynku ze słownika KŚT z kodem, np. "mieszkalny (m)"; kod spoza słownika sam
+const buildingKind = (building) => (building.rodzaj_nazwa ? `${building.rodzaj_nazwa} (${building.rodzaj})` : building.rodzaj);
 const percent = (value) => `${number(value * 100, 1)}%`;
 const date = (value) => (value ? new Date(value).toLocaleDateString("pl-PL") : "—");
 // Nazwy z list kodowych planu (np. ObszarUzupelnieniaZabudowy) rozdzielone na słowa
@@ -1381,6 +1383,7 @@ function parcelContent({ details, compliance, envelope }, { address, addressPoin
             {},
             el("a", { onclick: () => showBuilding(b.id_budynku, { parcelId: parcel.id_dzialki, address }) }, b.id_budynku),
             ` – ${area(b.pole_m2)}`,
+            b.rodzaj ? `, ${buildingKind(b)}` : "",
             b.kondygnacje_nadziemne ? `, kondygnacje: ${b.kondygnacje_nadziemne}` : "",
             b.wysokosc_m === null || b.wysokosc_m === undefined
               ? ""
@@ -1424,7 +1427,7 @@ function showBuilding(id, { lngLat, parcelId, address } = {}) {
         : null,
       rows([
         ["Identyfikator", building.id_budynku],
-        ["Rodzaj (kod KŚT)", building.rodzaj],
+        ["Rodzaj (kod KŚT)", building.rodzaj ? buildingKind(building) : null],
         ["Kondygnacje nadziemne", building.kondygnacje_nadziemne],
         ["Kondygnacje podziemne", building.kondygnacje_podziemne],
         ["Wysokość", height(building.wysokosc_m)],
@@ -1567,6 +1570,7 @@ const DETAIL_FIELDS = {
     { name: "numer", label: "Numer budynku", type: "text", placeholder: "numer w obrębie z identyfikatora" },
     { name: "ulica", label: "Ulica", type: "text", dictionary: "ulice" },
     { name: "numer_adresu", label: "Numer adresu", type: "text" },
+    { name: "rodzaj", label: "Rodzaj (KŚT)", type: "select", dictionary: "rodzaje_budynkow" },
   ],
   pog: [
     {

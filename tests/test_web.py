@@ -11,6 +11,7 @@ from spacerownik.api import map as map_api
 from spacerownik.api.app import app, mount_web
 from spacerownik.db.heights import DEFAULT_HEIGHT_M
 from spacerownik.queries.compliance import ComplianceStatus, Parameter
+from spacerownik.queries.dictionaries import Dictionary
 from spacerownik.queries.tiles import LAYERS, TileLayer
 
 WEB = Path(__file__).parents[1] / "web"
@@ -105,6 +106,24 @@ def test_building_panel_shows_height_fields_of_api_and_known_sources():
         assert f"building.{field}" in script and f"b.{field}" in script
     # Źródła wysokości jak w ograniczeniu CHECK tabeli spacerownik.budynek_wysokosc
     assert re.search(r"lod1: \"", script) and re.search(r"domyslna: \"", script)
+
+
+def test_building_kind_shown_with_kst_name_and_searchable_by_kind():
+    script = (WEB / "app.js").read_text(encoding="utf-8")
+    fields = re.search(r"^  budynek: \[(.*?)^  \],", script, flags=re.DOTALL | re.MULTILINE).group(1)
+
+    # Panel budynku i lista budynków działki: „mieszkalny (m)”, kod spoza słownika sam
+    assert "rodzaj_nazwa" in map_api.BuildingResponse.model_fields
+    assert "rodzaj_nazwa" in map_api.ParcelBuildingResponse.model_fields
+    assert '["Rodzaj (kod KŚT)", building.rodzaj ? buildingKind(building) : null]' in script
+    assert "b.rodzaj ? `, ${buildingKind(b)}`" in script
+    # Pole rodzaju w wyszukiwaniu szczegółowym budynków to parametr API z listą wartości ze słownika
+    names = set(re.findall(r'name: "(\w+)"', fields))
+    assert "rodzaj" in names and names <= set(map_api.BuildingFilterQuery.model_fields)
+    assert 'dictionary: "rodzaje_budynkow"' in fields
+    # Każda lista wartości używana przez wyszukiwarkę istnieje w /api/dictionary
+    for name in re.findall(r'dictionary: "(\w+)"', script):
+        assert name in {d.value for d in Dictionary}, name
 
 
 def test_3d_building_layer_reads_attributes_present_in_building_tiles():
