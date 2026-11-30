@@ -117,7 +117,9 @@ erDiagram
 ```
 
 `adres_punkt` łączy się z `miejscowosc` przez `id_miejscowosci` (kod TERYT SIMC) bez klucza obcego, żeby warstwy
-dało się importować w dowolnej kolejności, a z `budynek` przestrzennie (punkt wewnątrz obrysu). `strefa_profil`
+dało się importować w dowolnej kolejności, a z `budynek` przestrzennie: budynek, w którego obrysie leży punkt, a gdy
+takiego nie ma – najbliższy budynek do 15 m (`NEAREST_BUILDING_M` w `spacerownik.queries.buildings`; tak samo
+w wyszukiwaniu, przy starcie spaceru i na liście adresów budynku). `strefa_profil`
 wskazuje strefę przez akt i jej `lokalny_id`. `budynek_wysokosc` wskazuje budynek EGiB przez `id_budynku`, a bryłę
 LoD1 przez `id_lod1`; obie bez kluczy obcych, bo importy zastępują swoje tabele w całości (`TRUNCATE`). Z tego samego
 powodu `budynek.rodzaj` wskazuje `rodzaj_budynku.kod` bez klucza obcego. Tabele sieci drogowej łączą się
@@ -128,10 +130,13 @@ sieci, np. prywatną; wyszukiwanie tras go wtedy pomija).
 ## 2. Geometria
 
 - Typ kolumn: `geometry(MultiPolygon,2180)` – PL-1992 (EPSG:2180), kolejność współrzędnych (wschód, północ);
-  w tabelach adresów `geometry(Point,2180)`.
-- Każda kolumna geometrii ma ograniczenie `CHECK (ST_SRID(...) = 2180)`.
-- Importery przeliczają dane do EPSG:2180 i zapisują wyłącznie poprawne geometrie (`ST_IsValid`), zawsze jako
-  `MultiPolygon`; pojedynczy poligon jest opakowywany w kolekcję. Patrz [Źródła danych](data-sources.md).
+  w tabelach adresów `geometry(Point,2180)`, w sieci drogowej `geometry(Point,2180)` (węzły)
+  i `geometry(LineString,2180)` (krawędzie).
+- Typ kolumny z SRID 2180 odrzuca geometrię w innym układzie. Tabele zgodne z GeoBench i tabele adresów mają
+  dodatkowo ograniczenie `CHECK (ST_SRID(...) = 2180)`; tabele LoD1 i sieci drogowej – tylko typ kolumny.
+- Importery przeliczają dane do EPSG:2180 i zapisują wyłącznie poprawne geometrie (`ST_IsValid`); warstwy
+  powierzchniowe zawsze jako `MultiPolygon` – pojedynczy poligon jest opakowywany w kolekcję. Patrz
+  [Źródła danych](data-sources.md).
   Obiekt EGiB, którego geometrii nie da się naprawić, jest zapisywany z `geom = NULL` (z ostrzeżeniem w raporcie).
 - Indeksy przestrzenne GiST tworzą importery po zapisie danych (jak w GeoBench), nie skrypt schematu – indeks
   budowany raz na pełnych danych jest szybszy i lepiej zbalansowany niż aktualizowany przy każdym wierszu.
@@ -285,7 +290,7 @@ i w inicjalnym zasileniu.
 |---|---|---|
 | `id_budynku` | `varchar(200)` not null | identyfikator EGiB, klucz główny |
 | `wysokosc_m` | `numeric(6,2)` not null | CHECK `> 0` |
-| `zrodlo` | `varchar(20)` not null | `lod1` (dopasowana bryła) albo `domyslna` (mediana rodzaju); CHECK |
+| `zrodlo` | `varchar(20)` not null | `lod1` (dopasowana bryła) albo `domyslna` (mediana dopasowanych tego rodzaju, bez nich – wszystkich dopasowanych, bez żadnej bryły – 3 m); CHECK |
 | `id_lod1` | `varchar(100)` | dopasowana bryła; pusta dla wysokości domyślnej |
 | `pokrycie` | `numeric(5,4)` | udział części wspólnej w polu budynku (0–1); pusty dla wysokości domyślnej |
 
@@ -360,13 +365,14 @@ Relacje OSM `type=restriction` dla samochodów. Relacja z kilkoma drogami `from`
 ### Uzupełnienie istniejącej bazy
 
 Skrypt schematu działa tylko przy pustym wolumenie, więc tabele dodane później trzeba w istniejącej bazie założyć
-ręcznie. Są na końcu `sql/schema.sql`: ostatnie 48 linii to tabele sieci drogowej, ostatnie 68 – także słownik
-rodzajów budynków, a ostatnie 98 – także tabele LoD1 i wysokości. W Windows PowerShell 5.1 najpierw ustaw
-kodowanie potoku na UTF-8 – domyślne zamienia polskie znaki z nazw słownika na `?`:
+ręcznie. Są na końcu `sql/schema.sql`: ostatnie 48 linii to tabele sieci drogowej, ostatnie 69 – także słownik
+rodzajów budynków, a ostatnie 99 – także tabele LoD1 i wysokości (każdy fragment od komentarza nad tabelą).
+W Windows PowerShell 5.1 najpierw ustaw kodowanie potoku na UTF-8 – domyślne zamienia polskie znaki z nazw
+słownika na `?`. Użytkownika i bazę bierze `psql` ze zmiennych kontenera bazy:
 
 ```powershell
 $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
-Get-Content sql/schema.sql -Tail 48 -Encoding UTF8 | docker compose exec -T db psql -U postgres -d spacerownik
+Get-Content sql/schema.sql -Tail 48 -Encoding UTF8 | docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
 ```
 
 Polecenie dla tabeli, która już istnieje, kończy się błędem `already exists` i niczego nie zmienia.
@@ -434,13 +440,19 @@ WHERE s.maks_wysokosc_zabudowy BETWEEN 12 AND 25
   );
 ```
 
-Budynek pod adresem (punkt adresowy wewnątrz obrysu) z nazwą miejscowości:
+Budynek pod adresem z nazwą miejscowości – jak w aplikacji: budynek zawierający punkt adresowy, a gdy takiego nie
+ma, najbliższy do 15 m:
 
 ```sql
 SELECT m.nazwa_miejscowosci, a.nazwa_ulicy, a.numer_porzadkowy, b.id_budynku
 FROM spacerownik.adres_punkt a
 LEFT JOIN spacerownik.miejscowosc m USING (id_miejscowosci)
-LEFT JOIN public.budynek b ON ST_Contains(b.geom, a.geom)
+LEFT JOIN LATERAL (
+    SELECT id_budynku FROM public.budynek
+    WHERE ST_DWithin(geom, a.geom, 15)
+    ORDER BY ST_Distance(geom, a.geom), id_budynku
+    LIMIT 1
+) b ON true
 WHERE a.nazwa_ulicy ILIKE '%Maryi Panny%' AND a.numer_porzadkowy = '1';
 ```
 

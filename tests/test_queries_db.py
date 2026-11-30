@@ -182,7 +182,9 @@ def test_building_at_point_lists_its_addresses(conn):
 
     assert found.id_budynku == "246401_1.9999.1_BUD"
     assert found.adresy == ["Testowa 1"]
-    assert building(conn, "246401_1.9999.2_BUD").adresy == []
+    # Adres poza obrysami należy do najbliższego budynku do 15 m, jak w wyszukiwaniu (budynek 2, ok. 12 m)
+    assert building(conn, "246401_1.9999.2_BUD").adresy == ["Testowa 53/55"]
+    assert building(conn, "246401_1.9999.3_BUD").adresy == []
     assert building_at(conn, *_lonlat(conn, 508100, 330100)) is None
 
 
@@ -442,8 +444,9 @@ def test_building_filter_by_identifier_parts_and_address(conn):
     assert [(r.id, r.label, r.id_dzialki) for r in by_parts] == [
         ("246401_1.9999.1_BUD", "Budynek 246401_1.9999.1_BUD: Testowa 1", "246401_1.9999.1")
     ]
-    # Adres 53/55 leży poza obrysami, ok. 12 m od budynku 2
-    assert [r.id for r in by_address] == ["246401_1.9999.2_BUD"]
+    # Adres 53/55 leży poza obrysami, ok. 12 m od budynku 2 – i jest w etykiecie budynku jak w panelu
+    expected = ("246401_1.9999.2_BUD", "Budynek 246401_1.9999.2_BUD: Testowa 53/55")
+    assert [(r.id, r.label) for r in by_address] == [expected]
     assert filters.buildings(conn, BuildingFilter(obreb="9999", numer="999")) == []
     assert filters.buildings(conn, BuildingFilter()) == []
 

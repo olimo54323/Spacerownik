@@ -43,9 +43,9 @@ jobs:
       POSTGRES_USER: spacerownik
       POSTGRES_PASSWORD: spacerownik-ci
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.14'
           cache: pip
@@ -80,7 +80,7 @@ jobs:
     needs: lint-test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Plik .env dla compose; hasło testowe, baza istnieje tylko na czas przebiegu.
       # Zasilenie czyta cache, plan, arkusz LoD1 i drogi OSM próbek przygotowane przez test zasilenia (bez sieci)
@@ -100,7 +100,7 @@ jobs:
       - name: Budowanie i start aplikacji z bazą
         run: docker compose up -d --build --wait
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.14'
           cache: pip

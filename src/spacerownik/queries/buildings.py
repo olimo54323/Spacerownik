@@ -21,6 +21,13 @@ BUILDING_FOR_POINT = f"""
     LIMIT 1
 """
 
+# Warunek: punkt adresowy a należy do budynku b według BUILDING_FOR_POINT (ta sama reguła co w wyszukiwaniu),
+# więc budynek znaleziony po adresie ma ten adres na swojej liście; ST_DWithin zawęża punkty przez indeks
+ADDRESS_OF_BUILDING = f"""
+    ST_DWithin(b.geom, a.geom, {NEAREST_BUILDING_M})
+    AND ({BUILDING_FOR_POINT.format(point="a.geom")}) = b.id_budynku
+"""
+
 
 @dataclass(frozen=True)
 class Building:
@@ -30,10 +37,11 @@ class Building:
     kondygnacje_podziemne: int | None
     data: datetime | None
     pole_m2: float | None
-    # Adresy z punktów leżących w obrysie, np. "Testowa 1"
+    # Adresy budynku według ADDRESS_OF_BUILDING (punkt w obrysie albo budynek najbliższy punktu), np. "Testowa 1"
     adresy: list[str]
     geometry: dict | None
-    # Wysokość z tabeli spacerownik.budynek_wysokosc i jej źródło: "lod1" (bryła) albo "domyslna" (mediana rodzaju);
+    # Wysokość z tabeli spacerownik.budynek_wysokosc i jej źródło: "lod1" (bryła) albo "domyslna" (szacowana:
+    # mediana rodzaju, mediana wszystkich dopasowanych albo DEFAULT_HEIGHT_M);
     # None, gdy wysokości nie przeliczono po imporcie budynków
     wysokosc_m: Decimal | None = None
     zrodlo_wysokosci: str | None = None
@@ -55,7 +63,7 @@ _BUILDING_COLUMNS = f"""
     ARRAY(
         SELECT concat_ws(' ', a.nazwa_ulicy, a.numer_porzadkowy)
         FROM spacerownik.adres_punkt a
-        WHERE ST_Contains(b.geom, a.geom)
+        WHERE {ADDRESS_OF_BUILDING}
         ORDER BY a.nazwa_ulicy, a.numer_porzadkowy
     ) AS adresy,
     {geojson("b.geom")} AS geometry

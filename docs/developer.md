@@ -31,6 +31,7 @@ zmienne środowiskowe mają pierwszeństwo przed plikiem.
 | `POSTGRES_PORT` | `5434` | port bazy na komputerze (w sieci Dockera zawsze 5432) |
 | `POSTGRES_HOST` | `localhost` | host bazy dla aplikacji uruchomionej poza Dockerem |
 | `APP_PORT` | `8000` | port aplikacji na komputerze |
+| `APP_HOST` | `127.0.0.1` | adres, na którym Docker publikuje port aplikacji; `0.0.0.0` – dostęp z innych komputerów w sieci |
 | `SPACEROWNIK_INITIAL_IMPORT` | `false` | inicjalne zasilenie pustej bazy przy starcie aplikacji |
 | `SPACEROWNIK_PLAN_FILE` | brak | plik planu ogólnego dla zasilenia (w kontenerze w `data/`) |
 | `SPACEROWNIK_PLAN_DANE_BADAWCZE` | `true` | plan z zasilenia zapisywany jako dane badawcze |
@@ -52,8 +53,9 @@ Zasilenie opisuje [Import danych](import.md#7-inicjalne-zasilenie-z-aplikacji).
 !!! warning "Aplikacja do uruchamiania lokalnie"
     Spacerownik nie ma logowania ani uprawnień. Import z pliku (`PUT /api/import/file`, do 512 MB) i wyznaczanie
     tras (kilka sekund obliczeń na żądanie) są dostępne dla każdego, kto dotrze do aplikacji. Nie wystawiaj jej
-    publicznie w internecie (port `APP_PORT` tylko na komputerze albo w zaufanej sieci); publiczne wdrożenie
-    wymagałoby uwierzytelnienia i limitów żądań.
+    publicznie w internecie; publiczne wdrożenie wymagałoby uwierzytelnienia i limitów żądań. `docker-compose.yml`
+    publikuje porty aplikacji i bazy tylko na tym komputerze (`127.0.0.1`); dostęp z zaufanej sieci włącza
+    `APP_HOST=0.0.0.0` w `.env` (port bazy zostaje lokalny).
 - Port 5434 zamiast 5432 lub 5433, bo te bywają zajęte przez lokalne instalacje PostgreSQL.
 
 ## 3. Uruchomienie w Dockerze

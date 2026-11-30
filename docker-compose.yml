@@ -20,8 +20,17 @@ services:
       SPACEROWNIK_CITYGML_DIR: ${SPACEROWNIK_CITYGML_DIR:-data/citygml}
       # Katalog pliku dróg OSM (pobieranego z Overpass przy zasileniu, gdy go brak); CI wskazuje katalog z próbką
       SPACEROWNIK_OSM_DIR: ${SPACEROWNIK_OSM_DIR:-data/osm}
+      # Plan z zasilenia i z zakładki Dane zapisywany jako dane badawcze (plan nieobowiązujący)
+      SPACEROWNIK_PLAN_DANE_BADAWCZE: ${SPACEROWNIK_PLAN_DANE_BADAWCZE:-true}
+      # Katalog planów wgranych w zakładce Dane i największy wgrywany plik (MB)
+      SPACEROWNIK_UPLOAD_DIR: ${SPACEROWNIK_UPLOAD_DIR:-data/upload}
+      SPACEROWNIK_UPLOAD_MAX_MB: ${SPACEROWNIK_UPLOAD_MAX_MB:-512}
+      # Konfiguracja źródeł i katalog interfejsu (ścieżki w kontenerze, domyślnie z obrazu)
+      SPACEROWNIK_SOURCES: ${SPACEROWNIK_SOURCES:-sources.toml}
+      SPACEROWNIK_WEB_DIR: ${SPACEROWNIK_WEB_DIR:-web}
     ports:
-      - "${APP_PORT:-8000}:8000"
+      # Domyślnie tylko na tym komputerze (aplikacja bez logowania); APP_HOST=0.0.0.0 otwiera dostęp z sieci
+      - "${APP_HOST:-127.0.0.1}:${APP_PORT:-8000}:8000"
     volumes:
       # Cache WFS i pliki do importu z komputera: spacerownik-import w kontenerze czyta i zapisuje data/cache
       - ./data:/app/data
@@ -38,7 +47,8 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-spacerownik}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Ustaw POSTGRES_PASSWORD w pliku .env}
     ports:
-      - "${POSTGRES_PORT:-5434}:5432"
+      # Baza tylko na tym komputerze (dla narzędzi i aplikacji uruchomionej poza Dockerem)
+      - "127.0.0.1:${POSTGRES_PORT:-5434}:5432"
     volumes:
       - pgdata:/var/lib/postgresql
       # Schemat wykonywany raz, przy pierwszym starcie z pustym wolumenem (po 10_postgis.sh z obrazu PostGIS)

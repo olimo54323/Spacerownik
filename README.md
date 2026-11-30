@@ -79,7 +79,8 @@ kolumny, klucze i ograniczenia SRID), a importery są przeniesieniem na Pythona 
 **W przygotowaniu:** wydanie z tagiem.
 
 > **Uruchamiaj lokalnie.** Aplikacja nie ma logowania: import plików i wyznaczanie tras są dostępne dla każdego,
-> kto do niej dotrze. Nie wystawiaj jej publicznie w internecie.
+> kto do niej dotrze. Nie wystawiaj jej publicznie w internecie. Docker Compose publikuje porty aplikacji i bazy
+> tylko na tym komputerze; dostęp z zaufanej sieci włącza `APP_HOST=0.0.0.0` w `.env`.
 
 ## Szybki start
 

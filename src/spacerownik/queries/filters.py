@@ -12,7 +12,7 @@ from enum import StrEnum
 import psycopg
 from psycopg.rows import class_row
 
-from spacerownik.queries.buildings import BUILDING_FOR_POINT
+from spacerownik.queries.buildings import ADDRESS_OF_BUILDING, BUILDING_FOR_POINT
 from spacerownik.queries.search import MAX_LIMIT, SearchResult, like_prefix
 
 # Formularz zwykle zwraca więcej trafień niż szybkie wyszukiwanie (np. wszystkie strefy SU)
@@ -228,7 +228,7 @@ def buildings(conn: psycopg.Connection, where: BuildingFilter, limit: int = DEFA
             SELECT string_agg(concat_ws(' ', a.nazwa_ulicy, a.numer_porzadkowy), ', '
                               ORDER BY a.nazwa_ulicy, a.numer_porzadkowy) AS adresy
             FROM spacerownik.adres_punkt a
-            WHERE ST_Contains(b.geom, a.geom)
+            WHERE {ADDRESS_OF_BUILDING}
         ) AS addresses
         WHERE {" AND ".join(conditions)} AND b.geom IS NOT NULL
         ORDER BY b.id_budynku

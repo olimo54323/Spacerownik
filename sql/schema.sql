@@ -211,7 +211,7 @@ CREATE TABLE spacerownik.budynek_lod1 (
 );
 
 -- Wysokość każdego budynku EGiB do widoku 3D: z dopasowanej bryły LoD1 (największe przecięcie obrysów, co najmniej
--- połowa pola budynku albo bryły) albo domyślna (mediana dopasowanych tego samego rodzaju). Przeliczana od nowa po
+-- połowa pola budynku albo bryły) albo domyślna (mediana rodzaju, mediana wszystkich albo 3 m). Przeliczana od nowa po
 -- imporcie budynków i LoD1 (spacerownik.db.heights); bez kluczy obcych, bo importy robią TRUNCATE swoich tabel
 CREATE TABLE spacerownik.budynek_wysokosc (
     id_budynku character varying(200) NOT NULL,

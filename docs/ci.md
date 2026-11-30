@@ -5,7 +5,7 @@ Workflowy są w katalogu `.github/workflows/`. Stan przebiegów: zakładka **Act
 | Workflow | Plik | Kiedy | Co robi |
 |---|---|---|---|
 | CI | `ci.yml` | push i pull request do `main`, ręcznie | lint i formatowanie (ruff), schemat bazy, testy pytest z bazą PostGIS, test e2e aplikacji w Docker Compose |
-| Dokumentacja | `docs.yml` | push do `main` ze zmianą w `docs/`, `src/`, `zensical.toml` lub `pyproject.toml`, ręcznie | eksport `openapi.json`, strona Zensical (markdown + referencja API z docstringów), publikacja na GitHub Pages |
+| Dokumentacja | `docs.yml` | push do `main` ze zmianą w `docs/`, `src/`, `zensical.toml`, `pyproject.toml` lub `.github/workflows/docs.yml`, ręcznie | eksport `openapi.json`, strona Zensical (markdown + referencja API z docstringów), publikacja na GitHub Pages |
 
 Testy nie pobierają danych z publicznych usług: korzystają z syntetycznych próbek w `tests/data/`, więc przebieg
 jest powtarzalny i nie obciąża cudzych serwerów.
@@ -19,8 +19,8 @@ jest powtarzalny i nie obciąża cudzych serwerów.
 3. `ruff check .` i `ruff format --check .`.
 4. Schemat bazy: `sql/schema.sql` wykonany przez `psql` w kontenerze serwisu (serwis startuje przed pobraniem
    repozytorium, więc skryptu nie da się podmontować jak w compose).
-5. `pytest` – wszystkie testy oprócz e2e, w tym oznaczone `db`. W CI (zmienna `CI`) brak bazy jest błędem, a nie
-   pominięciem testu.
+5. `pytest` – wszystkie testy, w tym oznaczone `db` (testy e2e są pomijane, bo nie ma `SPACEROWNIK_E2E_URL`).
+   W CI (zmienna `CI`) brak bazy jest błędem, a nie pominięciem testu.
 6. Wyniki testów (JUnit XML) jako artefakt `wyniki-testow`.
 
 ### Zadanie „Test e2e (Docker Compose)” (`e2e`)

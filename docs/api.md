@@ -16,7 +16,8 @@ Adres bazowy przy uruchomieniu przez Docker Compose: `http://localhost:8000`.
 
 - Odpowiedzi w JSON, kodowanie UTF-8 (poza kafelkami MVT).
 - Błędy zwracają kod HTTP i treść w JSON `{"detail": ...}`: 404 z komunikatem po polsku (np. „Brak strefy 1POG-9XX.”),
-  422 przy błędnym albo nieznanym parametrze, 503 przy niedostępnej bazie.
+  422 przy błędnej wartości parametru (w wyszukiwaniu szczegółowym `/api/search/{adres,dzialka,budynek,pog}` także
+  przy nieznanym parametrze; pozostałe endpointy nieznane parametry pomijają), 503 przy niedostępnej bazie.
 - Identyfikatory obiektów to identyfikatory biznesowe ze schematu GeoBench (`id_dzialki`, `id_budynku`), a dla
   obiektów planu identyfikator lokalny z pliku planu (`lokalny_id`, np. `1POG-1SU`), nigdy techniczne `oid`.
   Identyfikator działki zawiera ukośnik (np. `246401_1.0219.37/6`), więc jest przekazywany w parametrze zapytania,
@@ -218,6 +219,9 @@ Odpowiedź (`RouteResponse`):
 | 422 | punkt dalej niż 300 m od drogi, brak przejazdu, brak sieci drogowej w bazie, błędne żądanie | np. `{"detail": "Brak przejazdu: przystanek 1 → start."}` |
 | 503 | baza nie odpowiada | `{"detail": "Baza danych nie odpowiada."}` |
 
+W komunikatach błędów przystanki są numerowane od 1, jak na liście w interfejsie („Przystanek 1” to pierwszy
+przystanek z żądania, w `kolejnosc` numer 0).
+
 ```bash
 curl -X POST http://localhost:8000/api/route -H "Content-Type: application/json" \
   -d '{"start":{"lon":19.0965,"lat":50.8124},"przystanki":[{"lon":19.1236,"lat":50.8110}]}'
@@ -255,7 +259,9 @@ Postacie zapytania:
 - bez `kind`: adres (ulica i numer, bez względu na wielkość liter i polskie znaki) albo działka (identyfikator
   `246401_1.0095.58/4` lub jego początek, obręb z numerem `95 58/4`);
 - `kind=dzialka`: jak wyżej oraz sam numer działki we wszystkich obrębach (`58/4`, także jeden znak);
-- `kind=budynek`: identyfikator budynku (także początek) albo adres – budynki, w których obrysie leży punkt adresowy;
+- `kind=budynek`: identyfikator budynku (także początek) albo adres – budynek, w którego obrysie leży punkt adresowy,
+  a gdy takiego nie ma, najbliższy budynek do 15 m (ta sama reguła w wyszukiwaniu szczegółowym i w `adresy`
+  budynku);
 - `kind=pog`: oznaczenie strefy lub regulacji (początek, np. `1S`), symbol (`SU`) albo fragment nazwy
   z listy kodowej (`uslugowa`).
 
@@ -396,11 +402,12 @@ Pola dopuszczalne są `null`, gdy strefa nie określa parametru.
 
 Budynek EGiB (`BuildingResponse`): `id_budynku`, `rodzaj` (kod KŚT), `rodzaj_nazwa` (nazwa ze słownika
 `spacerownik.rodzaj_budynku`, `null` dla kodu spoza słownika), kondygnacje nadziemne i podziemne, `data`, `pole_m2`,
-`adresy` (adresy, których punkty leżą w obrysie), `geometry`, `wysokosc_m` i `zrodlo_wysokosci`; 404 dla
-nieznanego budynku.
+`adresy` (punkty adresowe w obrysie oraz te poza obrysami, dla których to najbliższy budynek do 15 m), `geometry`,
+`wysokosc_m` i `zrodlo_wysokosci`; 404 dla nieznanego budynku.
 
-`zrodlo_wysokosci` to `lod1` (wysokość dopasowanej bryły LoD1 GUGiK) albo `domyslna` (mediana wysokości budynków
-tego samego rodzaju); obie wysokości są `null`, dopóki po imporcie budynków nie przeliczono wysokości.
+`zrodlo_wysokosci` to `lod1` (wysokość dopasowanej bryły LoD1 GUGiK) albo `domyslna` (szacowana: mediana wysokości
+dopasowanych budynków tego samego rodzaju, bez nich – mediana wszystkich dopasowanych, a bez żadnej bryły w bazie
+3 m); obie wysokości są `null`, dopóki po imporcie budynków nie przeliczono wysokości.
 
 ```json
 {"id_budynku":"246401_1.9999.1_BUD","rodzaj":"m","rodzaj_nazwa":"mieszkalny","kondygnacje_nadziemne":2,"pole_m2":100.0,

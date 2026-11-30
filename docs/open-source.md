@@ -24,7 +24,7 @@ Spacerownika (MIT).
 
 | Biblioteka | Zastosowanie | Licencja |
 |---|---|---|
-| [MapLibre GL JS](https://github.com/maplibre/maplibre-gl-js) 6.20.0 | mapa 2D w przeglądarce (kafelki wektorowe, podkład rastrowy) | BSD-3-Clause |
+| [MapLibre GL JS](https://github.com/maplibre/maplibre-gl-js) 6.20.0 | mapa 2D i 3D w przeglądarce (kafelki wektorowe, podkład rastrowy, bryły `fill-extrusion`, spacer i jazda trasą) | BSD-3-Clause |
 
 MapLibre jest dołączony do repozytorium w `web/vendor/maplibre-gl/` (pliki `dist/` pakietu bez zmian) razem
 z tekstem licencji `LICENSE.txt`; interfejs nie pobiera bibliotek z CDN i nie wymaga npm.
@@ -56,12 +56,6 @@ z tekstem licencji `LICENSE.txt`; interfejs nie pobiera bibliotek z CDN i nie wy
 | [GitHub Actions](https://github.com/features/actions) | CI i publikacja dokumentacji | usługa GitHub |
 
 PostGIS działa jako osobny serwer bazy w kontenerze; aplikacja łączy się z nim przez sieć i nie zawiera jego kodu.
-
-## Planowane
-
-| Pakiet | Zastosowanie | Licencja |
-|---|---|---|
-| [three.js](https://github.com/mrdoob/three.js) | budynki LoD2 w warstwie własnej MapLibre | MIT |
 
 ## Dane
 

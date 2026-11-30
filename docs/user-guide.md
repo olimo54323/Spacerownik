@@ -84,7 +84,7 @@ przeglądarka zapamiętuje do następnej wizyty.
 | Kolor | Źródło wysokości |
 |---|---|
 | brązowy | model 3D LoD1 GUGiK – wysokość zmierzona |
-| pomarańczowy | szacowana: mediana wysokości budynków tego samego rodzaju (budynek bez bryły LoD1) |
+| pomarańczowy | szacowana (budynek bez bryły LoD1): mediana wysokości budynków tego samego rodzaju z bryłą, bez nich – wszystkich budynków z bryłą, a gdy w bazie nie ma żadnej bryły – 3 m |
 | szary | brak przeliczonej wysokości – bryła ma umownie 3 m |
 
 - **Wybrany budynek** jest czerwoną bryłą (płaskie podświetlenie chowałoby się pod budynkami). Działki, strefy
@@ -163,7 +163,7 @@ spaceru.
 | `W` / `S` | krok do przodu / do tyłu |
 | `A` / `D` | krok w lewo / w prawo |
 | `←` / `→` | obrót w lewo / w prawo |
-| `↑` / `↓` | wzrok w górę / w dół (od 60° do 89° pochylenia kamery; 90° to patrzenie w poziom) |
+| `↑` / `↓` | wzrok w górę / w dół (od 60° do 89° pochylenia kamery, w grafice oszczędnej do 80°; 90° to patrzenie w poziom) |
 | `Shift` | szybszy ruch (bieg) |
 | przeciągnięcie lewym przyciskiem | rozglądanie się (obrót i wzrok) |
 | kliknięcie działki lub budynku | panel obiektu, jak poza spacerem |
@@ -357,7 +357,7 @@ Jeśli ocena się nie wczyta, sekcja podaje „Nie udało się wczytać oceny zg
 
 **Budynek:** identyfikator EGiB, rodzaj według Klasyfikacji Środków Trwałych z kodem z EGiB (np. „Rodzaj (kod KŚT):
 mieszkalny (m)”; kod spoza słownika pokazuje się sam), kondygnacje nadziemne i podziemne, **wysokość** i **źródło
-wysokości** („model 3D LoD1 (GUGiK)” albo „szacowana – mediana budynków tego rodzaju”), pole obrysu, data danych
+wysokości** („model 3D LoD1 (GUGiK)” albo „szacowana (mediana podobnych budynków albo 3 m)”), pole obrysu, data danych
 oraz adresy, których punkty leżą w obrysie budynku. Przycisk na dole panelu:
 
 - **Wróć do działki** – gdy budynek otwarto z listy budynków działki (wraca do tej działki);
@@ -423,8 +423,9 @@ Wyszukiwanie szczegółowe zwraca najwyżej 50 wyników; przy większej liczbie 
 ## 7. Pusta baza i inicjalne zasilenie
 
 Gdy baza nie ma danych, baner pokazuje „Baza danych jest pusta” z przyciskiem **Zasil bazę**. Przycisk uruchamia
-w tle import działek, budynków, adresów, modeli 3D budynków (paczka LoD1 GUGiK), dróg OpenStreetMap i planu ogólnego
-(z dysku albo pobranych z usług) oraz przeliczenie wysokości budynków. Gdy dróg nie da się pobrać (np. serwer
+w tle import działek, budynków i adresów (z cache albo pobranych z usług WFS), modeli 3D budynków (paczka LoD1 GUGiK)
+i dróg OpenStreetMap (z dysku albo pobranych), planu ogólnego (z pliku, jeśli go podano) oraz przeliczenie wysokości
+budynków. Gdy dróg nie da się pobrać (np. serwer
 Overpass jest przeciążony), zasilenie kończy się bez nich z uwagą na banerze – drogi można potem zaimportować z pliku
 w zakładce **Dane** ustawień (rozdział 9). Baner pokazuje
 bieżący krok i postęp stron, a po zakończeniu liczbę zapisanych obiektów i osobno liczbę budynków z wysokością,

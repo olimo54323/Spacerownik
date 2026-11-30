@@ -267,7 +267,8 @@ async def import_file(
                 size += len(chunk)
                 if size > limit:
                     raise HTTPException(status_code=413, detail=f"Plik większy niż {limit // (1024 * 1024)} MB.")
-                file.write(chunk)
+                # Zapis w wątku: duży plik nie blokuje pętli zdarzeń (np. kafelków mapy w trakcie wgrywania)
+                await run_in_threadpool(file.write, chunk)
         if size == 0:
             raise HTTPException(status_code=422, detail="Pusty plik.")
         temp.replace(path)

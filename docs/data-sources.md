@@ -108,7 +108,7 @@ Ewidencja miejscowości, ulic i adresów; w Spacerowniku podstawa wyszukiwania b
   (`measuredHeight` albo różnicy Z dachu i podstawy).
 - Dane udostępniane bezpłatnie do dowolnego wykorzystania.
 
-Spacerownik importuje LoD1 (LoD2 jest opcją na później). Paczkę 2464.zip (ok. 14 MB, 44 arkusze 1:10 000) pobiera
+Spacerownik importuje LoD1 (LoD2 nie jest używane). Paczkę 2464.zip (ok. 14 MB, 44 arkusze 1:10 000) pobiera
 `spacerownik-import citygml-download` do `data/citygml/`; katalog nie trafia do repozytorium.
 
 **Struktura pliku.** Budynki leżą w elementach `cityObjectMember` (CityGML 2.0), atrybuty GUGiK są atrybutami

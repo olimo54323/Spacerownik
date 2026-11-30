@@ -74,7 +74,7 @@ class ParcelBuildingResponse(_FromQuery):
     kondygnacje_nadziemne: int | None
     pole_m2: float | None
     wysokosc_m: float | None = None
-    # "lod1" (bryła modelu 3D) albo "domyslna" (mediana wysokości budynków tego samego rodzaju)
+    # "lod1" (bryła modelu 3D) albo "domyslna" (szacowana: mediana rodzaju, mediana wszystkich albo 3 m)
     zrodlo_wysokosci: str | None = None
     # Nazwa rodzaju ze słownika KŚT, np. "mieszkalny"; None dla kodu spoza słownika
     rodzaj_nazwa: str | None = None
@@ -179,7 +179,7 @@ class BuildingResponse(_FromQuery):
     adresy: list[str]
     geometry: dict[str, Any] | None
     wysokosc_m: float | None = None
-    # "lod1" (bryła modelu 3D) albo "domyslna" (mediana wysokości budynków tego samego rodzaju)
+    # "lod1" (bryła modelu 3D) albo "domyslna" (szacowana: mediana rodzaju, mediana wszystkich albo 3 m)
     zrodlo_wysokosci: str | None = None
     # Nazwa rodzaju ze słownika KŚT, np. "mieszkalny"; None dla kodu spoza słownika
     rodzaj_nazwa: str | None = None
@@ -254,7 +254,7 @@ def _found[T](value: T | None, what: str) -> T:
 @router.get(
     "/search",
     response_model=list[SearchResultResponse],
-    summary="Wyszukiwanie adresu lub działki",
+    summary="Wyszukiwanie szybkie (adres, działka, budynek, plan ogólny)",
     responses={503: NOT_FOUND[503]},
 )
 def search_endpoint(

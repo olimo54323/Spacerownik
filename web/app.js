@@ -230,7 +230,8 @@ const ZONE_DEFAULT_COLOR = "#cccccc";
 // Źródła wysokości budynku jak w spacerownik.budynek_wysokosc (kolumna zrodlo)
 const HEIGHT_SOURCES = {
   lod1: "model 3D LoD1 (GUGiK)",
-  domyslna: "szacowana – mediana budynków tego rodzaju",
+  // Łańcuch jak w spacerownik.db.heights: mediana rodzaju, mediana wszystkich dopasowanych, DEFAULT_HEIGHT_M
+  domyslna: "szacowana (mediana podobnych budynków albo 3 m)",
 };
 
 const RESEARCH_DATA_WARNING =
