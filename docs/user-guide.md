@@ -170,9 +170,85 @@ przez ściany.
     - Podkład OpenStreetMap jest z bliska rozmyty – to obraz mapy rozciągnięty na ziemi, nie zdjęcie.
     - Bardzo dalekie budynki znikają przy horyzoncie (mapa nie pobiera budynków poniżej poziomu 14).
 
+### 2.5. Trasa samochodowa
+
+Trasa prowadzi samochodem ze startu przez przystanki po drogach OpenStreetMap z kierunkami jazdy (drogi
+jednokierunkowe, ronda) i zakazami skrętu. Kolejność przystanków aplikacja może ułożyć sama, tak żeby trasa była
+najszybsza albo najkrótsza. Wymaga sieci drogowej w bazie (import dróg OSM – [Import danych](import.md)).
+
+Przycisk **Trasa** w okienku **Warstwy** włącza tryb trasy (przycisk jest wtedy wciśnięty, a kursor nad mapą zmienia
+się w krzyżyk) i otwiera w panelu edytor trasy. Ponowne kliknięcie albo **Zamknij** w panelu wyłącza tryb.
+
+**Punkty trasy:**
+
+- **kliknięcie mapy** dodaje punkt (w trybie trasy kliknięcie nie otwiera panelu działki ani budynku);
+- **wynik wyszukiwarki** (rozdział 6) dodaje punkt z etykietą adresu albo obiektu, a mapa przelatuje w to miejsce;
+- pierwszy punkt listy to **start (S)**, kolejne to **przystanki** (numery), a przy stałym końcu trasy ostatni punkt
+  to **koniec (K)**;
+- przyciski **↑** / **↓** przestawiają punkt na liście, **×** go usuwa, **Wyczyść** usuwa wszystkie;
+- znaczniki punktów na mapie można **przeciągać** – punkt dostaje wtedy współrzędne zamiast adresu;
+- najwyżej 25 przystanków.
+
+Przeglądarka zapamiętuje listę punktów i opcje, więc po odświeżeniu strony wracają.
+
+**Opcje:**
+
+| Opcja | Wartości |
+|---|---|
+| **Koniec trasy** | **na ostatnim przystanku**; **w ostatnim punkcie listy** (stały koniec – ostatni punkt nie bierze udziału w układaniu kolejności); **powrót na start** |
+| **Trasa** | **najszybsza** (najkrótszy czas przy dopuszczalnych prędkościach) albo **najkrótsza** (najmniej kilometrów) |
+| **Optymalizuj kolejność przystanków** | włączone: aplikacja układa kolejność; wyłączone: przystanki w kolejności z listy |
+
+**Wyznacz trasę** liczy trasę (przy 25 przystankach do kilku sekund; w tym czasie panel pokazuje „Wyznaczanie…”).
+Mapa rysuje linię trasy i dopasowuje widok do całości. Wynik w panelu:
+
+- **Długość** i **Czas przejazdu** całej trasy;
+- **Kolejność**: **optymalna** (do 10 przystanków – najlepsza możliwa), **przybliżona** (powyżej 10 – bardzo dobra,
+  ale bez gwarancji najlepszej) albo **z listy**;
+- numery na znacznikach i na liście to kolejność przejazdu; **Przyjmij kolejność** przestawia listę według wyniku;
+- odcinki (np. „S → 1: 2,4 km, 4 min”) – po rozwinięciu lista ulic odcinka;
+- **Jedź trasą** rozpoczyna jazdę (rozdział 2.6).
+
+Każda zmiana listy albo opcji kasuje wynik – trasę trzeba wyznaczyć ponownie.
+
+| Komunikat | Znaczenie |
+|---|---|
+| „Przystanek 2: Punkt jest 450 m od najbliższej drogi (najwyżej 300 m).” | punkt za daleko od dróg – przesuń go bliżej ulicy |
+| „Brak przejazdu: przystanek 1 → start.” | w kolejności z listy nie da się przejechać tego odcinka (drogi jednokierunkowe, zakazy skrętu) |
+| „Nie da się przejechać przez wszystkie przystanki …” | żadna kolejność nie łączy wszystkich punktów |
+| „Brak sieci drogowej w bazie …” | w bazie nie ma dróg OSM – zaimportuj je (rozdział 9, zakładka **Dane**) |
+| „Trwa wyznaczanie innej trasy …” | aplikacja liczy naraz jedną trasę; spróbuj za chwilę |
+
+!!! note "Czas przejazdu"
+    Czas to jazda z dopuszczalną prędkością na każdej drodze (z oznakowania w OSM albo domyślną dla rodzaju drogi i
+    obszaru), bez ruchu ulicznego, świateł i zatrzymań. Rzeczywisty przejazd po mieście trwa zwykle dłużej.
+
+### 2.6. Jazda trasą
+
+**Jedź trasą** w wyniku trasy przenosi kamerę na wysokość oczu kierowcy (1,2 m) w punkcie startu i prowadzi ją
+wzdłuż trasy ze stałą prędkością. Jazda działa jak spacer (widok 3D, mini-mapa, pasek u góry mapy), ale położenie
+wyznacza trasa: kamera patrzy przed siebie wzdłuż drogi i płynnie skręca na zakrętach. Na każdym przystanku jazda
+zatrzymuje się na chwilę (postój), a na końcu trasy staje z komunikatem „Koniec trasy”.
+
+| Klawisz / mysz | Działanie |
+|---|---|
+| `Spacja` albo **Pauza** / **Jedź dalej** | zatrzymanie i wznowienie jazdy |
+| `+` / `-` | prędkość o 10 km/h więcej / mniej (od 10 do 300 km/h) |
+| `←` / `→`, przeciągnięcie myszą | rozglądanie się na boki względem kierunku jazdy |
+| `↑` / `↓` | wzrok w górę / w dół |
+| `Esc` albo **Zakończ jazdę** | koniec jazdy: mapa wraca do widoku 3D nad miejscem, w którym stał samochód |
+
+Pasek pokazuje prędkość, następny przystanek (albo trwający postój) z adresem i drogę pozostałą do końca trasy.
+Prędkość jazdy i długość postoju ustawia się w zakładce **Ruch** (rozdział 9). W czasie jazdy kliknięcie mapy
+i mini-mapy nie przenosi kamery ani nie dodaje punktów trasy.
+
+!!! note "Ograniczenia jazdy"
+    Jazda ma jedną prędkość na całej trasie – nie zwalnia na wąskich ulicach ani nie przyspiesza na drogach szybkiego
+    ruchu. Kamera jedzie po osi drogi (bez pasów ruchu) i przez budynki nad tunelami, bo teren jest płaski.
+
 ## 3. Wskazywanie obiektów na mapie
 
-Kliknięcie mapy:
+W trybie trasy (rozdział 2.5) kliknięcie mapy dodaje punkt trasy. Poza nim kliknięcie mapy:
 
 - **w budynek** (kursor zmienia się w rączkę; w widoku 3D także w ścianę bryły) – panel budynku;
 - **poza budynkiem** – panel działki w tym punkcie;
@@ -321,8 +397,10 @@ Wyszukiwanie szczegółowe zwraca najwyżej 50 wyników; przy większej liczbie 
 ## 7. Pusta baza i inicjalne zasilenie
 
 Gdy baza nie ma danych, baner pokazuje „Baza danych jest pusta” z przyciskiem **Zasil bazę**. Przycisk uruchamia
-w tle import działek, budynków, adresów, modeli 3D budynków (paczka LoD1 GUGiK) i planu ogólnego (z dysku albo
-pobranych z usług) oraz przeliczenie wysokości budynków. Baner pokazuje
+w tle import działek, budynków, adresów, modeli 3D budynków (paczka LoD1 GUGiK), dróg OpenStreetMap i planu ogólnego
+(z dysku albo pobranych z usług) oraz przeliczenie wysokości budynków. Gdy dróg nie da się pobrać (np. serwer
+Overpass jest przeciążony), zasilenie kończy się bez nich z uwagą na banerze – drogi można potem zaimportować z pliku
+w zakładce **Dane** ustawień (rozdział 9). Baner pokazuje
 bieżący krok i postęp stron, a po zakończeniu liczbę zapisanych obiektów i osobno liczbę budynków z wysokością,
 np. „Baza zasilona: 125 430 obiektów, wysokości 62 240 budynków.”; mapa sama odświeża wtedy warstwy.
 Szczegóły i konfiguracja: [Import danych](import.md).
@@ -353,9 +431,12 @@ przeglądarce na tym komputerze); okno pamięta też ostatnio otwartą zakładk�
 | **Ruch** | Prędkość z Shift | 30 m/s | 2–100 m/s |
 | **Ruch** | Czułość myszy (skala jak w grach) | 20 | 5–100 |
 | **Ruch** | Obrót strzałkami | 60°/s | 15–180°/s |
+| **Ruch** | Prędkość jazdy (jazda trasą) | 50 km/h | 10–300 km/h |
+| **Ruch** | Postój na przystanku (jazda trasą) | 3 s | 0–30 s |
 | **Ruch** | Pokazuj mini-mapę w spacerze | włączone | – |
 | **Ruch** | Zatrzymuj na ścianach budynków | włączone | – |
 | **Kolorystyka** | kolory i krycie (tabela niżej) | jak na mapie domyślnie | krycie 0–100% |
+| **Dane** | zbiory w bazie i import z pliku (opis niżej) | – | – |
 
 Wartości ruchu i krycia ustawia się suwakiem albo wpisuje w pole obok; wartość spoza zakresu jest przycinana do
 najbliższej granicy. **Przywróć domyślne** w zakładkach **Ruch** i **Kolorystyka** przywraca wartości domyślne tej
@@ -377,6 +458,22 @@ Kolory stref planu wynikają z legendy symboli i nie są ustawieniem.
 | Przekroczenia – ponad limit / w limicie / bez oceny | `#8e44ad` / `#5b9b6b` / `#bdbdbd` |
 | Wybrany obiekt | `#d1495b` |
 | Bryła dopuszczalnej zabudowy (kolor i krycie) | `#2f7dd1`, 25% |
+| Trasa samochodowa | `#1f6feb` |
+
+**Dane:** tabela zbiorów z liczbą obiektów w bazie – działki, budynki, punkty adresowe, plan ogólny (liczba aktów),
+bryły LoD1 i drogi OSM (liczba krawędzi sieci). Zbiór z pliku, którego w bazie jeszcze nie ma, ma pole wyboru pliku
+i przycisk **Importuj**:
+
+| Zbiór | Plik | Skąd go wziąć |
+|---|---|---|
+| Plan ogólny | GML planu ogólnego (`.gml`) | [Źródła danych](data-sources.md#10-pobieranie-plikow-danych) |
+| Bryły LoD1 | paczka powiatu (`.zip`) albo arkusz CityGML (`.gml`) | jw. |
+| Drogi OSM | JSON z Overpass (`.json`), np. eksport „raw OSM data” z Overpass Turbo | jw. |
+
+Baner pokazuje postęp wysyłania pliku, potem postęp importu i wynik, np. „Zaimportowano drogi OSM: 15 076 obiektów.”
+Import z pliku działa tylko do pustego zbioru – dane w bazie nie są nadpisywane (aktualizacja istniejących danych:
+`spacerownik-import`, [Import danych](import.md)). Warstwy WFS (działki, budynki, adresy) pobiera tylko zasilenie
+pustej bazy. Wielkość pliku ogranicza ustawienie serwera (domyślnie 512 MB).
 
 ## Dane w aplikacji
 
@@ -386,6 +483,8 @@ Kolory stref planu wynikają z legendy symboli i nie są ustawieniem.
 - Wysokości budynków pochodzą z modeli 3D LoD1 GUGiK (2024). Modele nie mają identyfikatora EGiB, więc budynek
   dostaje wysokość bryły, która najbardziej się z nim pokrywa; budynek bez takiej bryły ma wysokość szacowaną
   (w Częstochowie ok. 13 tys. z 62 tys.).
+- Sieć drogowa tras pochodzi z OpenStreetMap (drogi dla samochodów w granicach gminy, z kierunkami jazdy,
+  dopuszczalnymi prędkościami i zakazami skrętu), © współtwórcy OpenStreetMap, licencja ODbL.
 - Plan ogólny Częstochowy jest nieobowiązujący i służy wyłącznie jako dane badawcze.
 - Zgodność ze strefą, bryła dopuszczalnej zabudowy i przekroczenia wysokości są wyliczane z tych danych i są
   orientacyjne (rozdział 4.1).

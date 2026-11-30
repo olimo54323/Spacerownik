@@ -31,8 +31,10 @@ Adres bazowy przy uruchomieniu przez Docker Compose: `http://localhost:8000`.
 |---|---|---|---|
 | GET | `/api/health` | system | stan serwera i bazy danych |
 | POST | `/api/import/initial` | import | inicjalne zasilenie pustej bazy w tle |
-| GET | `/api/import/status` | import | stan zasilenia |
-| GET | `/api/data/status` | mapa | liczby obiektów w bazie (także brył LoD1 i wysokości), pusta baza, plan badawczy |
+| GET | `/api/import/status` | import | stan zasilenia albo importu z pliku |
+| PUT | `/api/import/file/{zbior}` | import | import zbioru z pliku (plan, bryły LoD1, drogi OSM) do pustego zbioru |
+| POST | `/api/route` | route | trasa samochodowa przez przystanki |
+| GET | `/api/data/status` | mapa | liczby obiektów w bazie (także brył LoD1, wysokości i dróg), pusta baza, plan badawczy |
 | GET | `/api/search` | mapa | wyszukiwanie szybkie (adres, działka, budynek, plan ogólny) |
 | GET | `/api/search/adres` | mapa | wyszukiwanie szczegółowe adresu |
 | GET | `/api/search/dzialka` | mapa | wyszukiwanie szczegółowe działki |
@@ -110,13 +112,15 @@ content-type: application/json
 
 ### GET /api/import/status
 
-Stan zasilenia od startu aplikacji (stan nie jest zapisywany w bazie, po restarcie wraca do `idle`).
+Stan zasilenia albo importu z pliku od startu aplikacji (stan nie jest zapisywany w bazie, po restarcie wraca
+do `idle`). Zasilenie i import z pliku dzielą ten sam stan, więc naraz trwa tylko jeden z nich.
 
 Model `ImportStatusResponse`:
 
 | Pole | Typ | Wartości |
 |---|---|---|
 | `status` | string | `idle`, `running`, `done`, `skipped`, `failed` |
+| `kind` | string albo `null` | `initial` (zasilenie pustej bazy) albo zbiór importowany z pliku: `plan`, `citygml`, `osm`; `null` przed pierwszym przebiegiem |
 | `step` | string albo `null` | bieżący krok, np. `import powiat-2464/budynki`; `null` poza przebiegiem |
 | `pages_done`, `pages_total` | int albo `null` | postęp pobierania stron bieżącej warstwy |
 | `results` | lista | wynik każdej warstwy, LoD1 (`citygml 2464.zip`), wysokości (`wysokości budynków`) i planu: `name`, `read`, `saved`, `rejected`, `warnings`, `duration_s` |
@@ -142,7 +146,90 @@ Liczby obiektów w bazie i stan danych; interfejs na tej podstawie pokazuje bane
 | `plan_dane_badawcze` | bool albo `null` | plan w bazie jest nieobowiązujący (dane badawcze); `null` bez planu |
 | `budynki_lod1` | int | liczba brył LoD1 (`spacerownik.budynek_lod1`) |
 | `wysokosci_lod1`, `wysokosci_domyslne` | int | budynki EGiB z wysokością z dopasowanej bryły i z wysokością domyślną |
+| `drogi_krawedzie`, `drogi_zakazy` | int | krawędzie sieci drogowej OSM (`spacerownik.droga_krawedz`) i zakazy skrętu (`spacerownik.droga_zakaz`) |
 | `empty` | bool | baza bez działek, budynków, adresów i aktów – do inicjalnego zasilenia (bryły i wysokości się nie liczą) |
+
+### PUT /api/import/file/{zbior}
+
+Zapisuje plik z ciała żądania (surowe bajty, bez `multipart/form-data`) i startuje w tle jego import. Działa tylko
+do zbioru, którego nie ma jeszcze w bazie (dane nie są nadpisywane), więc – jak zasilenie – nie wymaga uprawnień.
+Postęp i wynik: `GET /api/import/status` (`kind` to nazwa zbioru). Interfejs wysyła tu plik z zakładki **Dane**
+ustawień.
+
+| `zbior` | Plik (`nazwa`) | Gdzie aplikacja go zapisuje | Import |
+|---|---|---|---|
+| `plan` | `.gml` – plan ogólny | `SPACEROWNIK_UPLOAD_DIR/<nazwa>` (domyślnie `data/upload`) | jak `spacerownik-import plan` (dane badawcze według `SPACEROWNIK_PLAN_DANE_BADAWCZE`) |
+| `citygml` | `.zip` (paczka powiatu) albo `.gml` (arkusz) | `SPACEROWNIK_CITYGML_DIR/<nazwa>` | jak `spacerownik-import citygml`, potem przeliczenie wysokości budynków |
+| `osm` | `.json` – odpowiedź Overpass (eksport „raw OSM data”) | `SPACEROWNIK_OSM_DIR/<file_name z sources.toml>` (domyślnie `data/osm/drogi.json`) | jak `spacerownik-import osm` |
+
+Parametr `nazwa` to sama nazwa pliku bez ścieżki (litery łacińskie, cyfry, spacja, `.`, `_`, `-`, nawiasy; do 160
+znaków) z rozszerzeniem zbioru. Plik trafia
+najpierw do pliku tymczasowego obok docelowego, więc przerwane wysyłanie nie zostawia niepełnych danych.
+
+| Kod | Kiedy | Treść |
+|---|---|---|
+| 202 | plik zapisany, import wystartował | `ImportStatusResponse` ze `status: "running"` |
+| 404 | nieznany zbiór | `{"detail": "Nieznany zbiór …"}` |
+| 409 | zbiór ma już dane w bazie albo trwa zasilenie lub inny import | np. `{"detail": "Zbiór drogi OSM ma już dane w bazie."}` |
+| 413 | plik większy niż `SPACEROWNIK_UPLOAD_MAX_MB` (domyślnie 512 MB) | `{"detail": "Plik większy niż 512 MB."}` |
+| 422 | zła nazwa albo rozszerzenie pliku, pusty plik | `{"detail": "Zła nazwa pliku …; dozwolone rozszerzenia: .json."}` |
+| 503 | baza nie odpowiada | `{"detail": "Baza danych nie odpowiada."}` |
+
+```bash
+curl -X PUT --data-binary @drogi.json "http://localhost:8000/api/import/file/osm?nazwa=drogi.json"
+```
+
+### POST /api/route
+
+Trasa samochodowa ze startu przez wszystkie przystanki po sieci drogowej OSM (`spacerownik.droga_krawedz`) z kierunkami
+jazdy i zakazami skrętu (`spacerownik.droga_zakaz`). Punkty są przyciągane do najbliższej drogi (najwyżej 300 m)
+największej spójnej części sieci. Graf sieci aplikacja trzyma w pamięci i wczytuje ponownie po zmianie dróg w bazie.
+
+Żądanie (`RouteRequest`, JSON):
+
+| Pole | Typ | Domyślnie | Znaczenie |
+|---|---|---|---|
+| `start` | `{lon, lat}` | – | punkt startu |
+| `przystanki` | lista `{lon, lat}`, 1–25 | – | przystanki w kolejności użytkownika |
+| `koniec` | `{lon, lat}` albo `null` | `null` | punkt końcowy; tylko przy `zakonczenie: "staly"` |
+| `zakonczenie` | string | `dowolny` | `dowolny` – koniec na ostatnim przystanku, `staly` – w punkcie `koniec`, `powrot` – powrót na start |
+| `metryka` | string | `czas` | `czas` – najszybsza trasa przy dopuszczalnych prędkościach, `dlugosc` – najkrótsza |
+| `optymalizuj` | bool | `true` | `true` – kolejność przystanków optymalizowana, `false` – jak w żądaniu |
+
+Kolejność przy `optymalizuj: true`: do 10 przystanków dokładna (algorytm Helda–Karpa na macierzy kosztów między
+punktami), powyżej przybliżona (symulowane wyżarzanie z ruchami 2-opt i przeniesienia przystanku, stałe ziarno, więc
+te same dane dają ten sam wynik). Macierz jest niesymetryczna – drogi jednokierunkowe i zakazy skrętu sprawiają, że
+A→B to nie B→A.
+
+Odpowiedź (`RouteResponse`):
+
+| Pole | Typ | Znaczenie |
+|---|---|---|
+| `kolejnosc` | lista int | numery przystanków (od 0, w kolejności z żądania) w kolejności przejazdu |
+| `metoda` | string | `dokladna`, `przyblizona` albo `uzytkownika` |
+| `dlugosc_m`, `czas_s` | liczba | długość (m) i czas przejazdu (s) całej trasy |
+| `odcinki` | lista | odcinki między kolejnymi punktami: `dlugosc_m`, `czas_s`, `ulice` (nazwy kolejnych ulic), `geometria` (GeoJSON `LineString`, WGS 84) |
+| `start`, `przystanki`, `koniec` | `{lon, lat, odleglosc_m}` | punkty przyciągnięte do dróg i ich odległość od punktów z żądania (`przystanki` w kolejności z żądania) |
+
+| Kod | Kiedy | Treść |
+|---|---|---|
+| 200 | trasa wyznaczona | `RouteResponse` |
+| 409 | trwa wyznaczanie innej trasy (aplikacja liczy naraz jedną – przy 25 przystankach kilka sekund) | `{"detail": "Trwa wyznaczanie innej trasy; spróbuj za chwilę."}` |
+| 422 | punkt dalej niż 300 m od drogi, brak przejazdu, brak sieci drogowej w bazie, błędne żądanie | np. `{"detail": "Brak przejazdu: przystanek 1 → start."}` |
+| 503 | baza nie odpowiada | `{"detail": "Baza danych nie odpowiada."}` |
+
+```bash
+curl -X POST http://localhost:8000/api/route -H "Content-Type: application/json" \
+  -d '{"start":{"lon":19.0965,"lat":50.8124},"przystanki":[{"lon":19.1236,"lat":50.8110}]}'
+```
+
+```json
+{"kolejnosc":[0],"metoda":"dokladna","dlugosc_m":2988.6,"czas_s":253.9,
+ "odcinki":[{"dlugosc_m":2988.6,"czas_s":253.9,"ulice":["…"],"geometria":{"type":"LineString","coordinates":[…]}}],
+ "start":{"lon":19.0965,"lat":50.8124,"odleglosc_m":…},"przystanki":[…],"koniec":null}
+```
+
+Czas to suma długości odcinków dróg przez ich dopuszczalne prędkości – bez ruchu ulicznego, świateł i zatrzymań.
 
 ### GET /api/search
 
@@ -363,5 +450,6 @@ kafelki do poziomu 16 i powyżej go powiększa. Do adresu kafelka interfejs dopi
 | WFS EMUiA gminy Częstochowa (`geoportal.czestochowa.pl/wfs2464011_emuia`) | WFS 2.0.0, GML 3.2 | punkty adresowe i miejscowości (wyszukiwanie budynku po adresie) |
 | Modele 3D budynków GUGiK (`opendata.geoportal.gov.pl`, WMS `ModeleBudynkow3D`) | CityGML 2.0 (paczka ZIP LoD1), WMS 1.3.0 (adres paczki) | wysokości i bryły budynków |
 | OpenStreetMap | kafelki mapy | podkład mapy |
+| Overpass API (`overpass-api.de`) – dane OpenStreetMap | Overpass QL, JSON | sieć drogowa tras (`spacerownik-import osm-download`; jedno zapytanie dla całego miasta) |
 
 Szczegóły źródeł: [Źródła danych](data-sources.md). Klasy i funkcje pakietu: [Referencja API](reference.md).

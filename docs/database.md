@@ -18,7 +18,7 @@ wykonywany przy pierwszym starcie kontenera bazy z pustym wolumenem.
 | Profile stref planu | `strefa_profil` | `spacerownik` | plik GML planu (`profilPodstawowy`, `profilDodatkowy`) |
 | Budynki 3D i wysokości | `budynek_lod1`, `budynek_wysokosc` | `spacerownik` | CityGML LoD1 GUGiK, przeliczenie z `budynek` |
 | Słownik rodzajów budynków | `rodzaj_budynku` | `spacerownik` | Klasyfikacja Środków Trwałych (KŚT), lista w `sql/schema.sql` |
-| Własne tabele Spacerownika | (dane OSM – w przygotowaniu) | `spacerownik` | OSM |
+| Sieć drogowa (trasy samochodowe) | `droga_wezel`, `droga_krawedz`, `droga_zakaz` | `spacerownik` | OpenStreetMap przez Overpass API (ODbL) |
 
 Tabele zgodne z GeoBench są zawsze w `public` (skrypt ustawia `SET search_path TO public`), a własne tabele
 Spacerownika w osobnym schemacie `spacerownik`, więc baza pozostaje czytelna dla narzędzi GeoBench.
@@ -91,13 +91,39 @@ erDiagram
         string nazwa
         string nazwa_kst
     }
+    droga_wezel {
+        bigint id_wezla PK
+        geometry geom
+    }
+    droga_krawedz {
+        bigint id_drogi PK
+        int czesc PK
+        bigint wezel_od
+        bigint wezel_do
+        bool przod
+        bool tyl
+        int predkosc_kmh
+        bool przejazd
+        geometry geom
+    }
+    droga_zakaz {
+        bigint id_relacji PK
+        bigint droga_od PK
+        bigint droga_do PK
+        string rodzaj
+        bigint via_wezel
+        bigint_array via_drogi
+    }
 ```
 
 `adres_punkt` łączy się z `miejscowosc` przez `id_miejscowosci` (kod TERYT SIMC) bez klucza obcego, żeby warstwy
 dało się importować w dowolnej kolejności, a z `budynek` przestrzennie (punkt wewnątrz obrysu). `strefa_profil`
 wskazuje strefę przez akt i jej `lokalny_id`. `budynek_wysokosc` wskazuje budynek EGiB przez `id_budynku`, a bryłę
 LoD1 przez `id_lod1`; obie bez kluczy obcych, bo importy zastępują swoje tabele w całości (`TRUNCATE`). Z tego samego
-powodu `budynek.rodzaj` wskazuje `rodzaj_budynku.kod` bez klucza obcego.
+powodu `budynek.rodzaj` wskazuje `rodzaj_budynku.kod` bez klucza obcego. Tabele sieci drogowej łączą się
+identyfikatorami OSM bez kluczy obcych: `droga_krawedz.wezel_od` i `wezel_do` wskazują `droga_wezel.id_wezla`,
+a `droga_zakaz.droga_od`, `droga_do` i `via_drogi` – `droga_krawedz.id_drogi` (zakaz może wskazywać drogę spoza
+sieci, np. prywatną; wyszukiwanie tras go wtedy pomija).
 
 ## 2. Geometria
 
@@ -288,16 +314,59 @@ słownika aplikacja pokazuje sam.
 | `s` | zbiornik, silos i budynek magazynowy |
 | `i` | budynek niemieszkalny |
 
+### `spacerownik.droga_wezel` – węzły sieci drogowej (OSM)
+
+Skrzyżowania i końce dróg: węzły OSM, w których droga styka się z inną drogą albo się kończy. Węzły pośrednie
+(kształt drogi) są tylko w geometrii krawędzi.
+
+| Kolumna | Typ | Uwagi |
+|---|---|---|
+| `id_wezla` | `bigint` not null | identyfikator węzła OSM, klucz główny |
+| `geom` | `geometry(Point,2180)` not null | położenie węzła |
+
+### `spacerownik.droga_krawedz` – krawędzie sieci drogowej (OSM)
+
+Odcinki dróg OSM (`way` z `highway` dla samochodów) między węzłami sieci. Droga dzielona jest w każdym węźle
+wspólnym z inną drogą, więc jedna droga OSM ma jedną albo kilka części.
+
+| Kolumna | Typ | Uwagi |
+|---|---|---|
+| `id_drogi` | `bigint` not null | identyfikator drogi OSM; klucz główny razem z `czesc` |
+| `czesc` | `smallint` not null | numer części drogi od 0, w kolejności węzłów |
+| `wezel_od`, `wezel_do` | `bigint` not null | węzły na początku i końcu części (`droga_wezel.id_wezla`) |
+| `klasa` | `varchar(30)` not null | wartość `highway`, np. `primary`, `residential`, `motorway_link` |
+| `nazwa`, `numer` | `varchar(255)`, `varchar(100)` | `name` i `ref` (numer drogi, np. `DK1`) |
+| `przod`, `tyl` | `boolean` not null | dozwolona jazda od `wezel_od` do `wezel_do` i odwrotnie; CHECK `przod OR tyl` |
+| `predkosc_kmh` | `smallint` not null | dopuszczalna prędkość; CHECK `> 0` |
+| `zrodlo_predkosci` | `varchar(10)` not null | `maxspeed` (znak), `typ` (np. `PL:urban`) albo `klasa` (domyślna dla klasy drogi); CHECK |
+| `przejazd` | `boolean` not null | `false` – zakaz ruchu samochodów (`access`, `motor_vehicle`, `vehicle` = `no`, `private` …); droga zostaje w bazie, ale trasy jej nie używają |
+| `dlugosc_m` | `numeric(9,2)` not null | długość części w EPSG:2180; CHECK `> 0` |
+| `geom` | `geometry(LineString,2180)` not null | przebieg części drogi |
+
+Kierunek, prędkość i przejazd wylicza import z tagów OSM ([Źródła danych](data-sources.md#9-openstreetmap-overpass)).
+
+### `spacerownik.droga_zakaz` – zakazy i nakazy skrętu (OSM)
+
+Relacje OSM `type=restriction` dla samochodów. Relacja z kilkoma drogami `from` albo `to` ma wiersz na każdą parę.
+
+| Kolumna | Typ | Uwagi |
+|---|---|---|
+| `id_relacji` | `bigint` not null | identyfikator relacji OSM; klucz główny razem z `droga_od` i `droga_do` |
+| `rodzaj` | `varchar(20)` not null | `no_*` (zakaz, np. `no_left_turn`) albo `only_*` (nakaz, np. `only_straight_on`); CHECK |
+| `droga_od`, `droga_do` | `bigint` not null | drogi `from` i `to` (`droga_krawedz.id_drogi`) |
+| `via_wezel` | `bigint` | węzeł `via` (skrzyżowanie) |
+| `via_drogi` | `bigint[]` | drogi `via` (np. łącznik między jezdniami); CHECK: wypełnione dokładnie jedno z `via_wezel` i `via_drogi` |
+
 ### Uzupełnienie istniejącej bazy
 
 Skrypt schematu działa tylko przy pustym wolumenie, więc tabele dodane później trzeba w istniejącej bazie założyć
-ręcznie. Są na końcu `sql/schema.sql`: ostatnie 20 linii to słownik rodzajów budynków, a ostatnie 50 – także tabele
-LoD1 i wysokości. W Windows PowerShell 5.1 najpierw ustaw kodowanie potoku na UTF-8 – domyślne zamienia polskie
-znaki z nazw słownika na `?`:
+ręcznie. Są na końcu `sql/schema.sql`: ostatnie 48 linii to tabele sieci drogowej, ostatnie 68 – także słownik
+rodzajów budynków, a ostatnie 98 – także tabele LoD1 i wysokości. W Windows PowerShell 5.1 najpierw ustaw
+kodowanie potoku na UTF-8 – domyślne zamienia polskie znaki z nazw słownika na `?`:
 
 ```powershell
 $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
-Get-Content sql/schema.sql -Tail 20 -Encoding UTF8 | docker compose exec -T db psql -U postgres -d spacerownik
+Get-Content sql/schema.sql -Tail 48 -Encoding UTF8 | docker compose exec -T db psql -U postgres -d spacerownik
 ```
 
 Polecenie dla tabeli, która już istnieje, kończy się błędem `already exists` i niczego nie zmienia.
@@ -320,6 +389,9 @@ Polecenie dla tabeli, która już istnieje, kończy się błędem `already exist
 | `pk_strefa_profil` (klucz główny) | `spacerownik.strefa_profil` | `akt_planowania_oid`, `strefa_lokalny_id`, `rodzaj`, `kod` |
 | `ix_strefa_profil_kod` | `spacerownik.strefa_profil` | `rodzaj`, `kod` – wyszukiwanie stref po profilu |
 | `pk_budynek_lod1`, `pk_budynek_wysokosc` (klucze główne) | `spacerownik.budynek_lod1`, `spacerownik.budynek_wysokosc` | `id_lod1`; `id_budynku` – złączenie wysokości z budynkiem w kafelkach i panelu |
+| `pk_droga_wezel`, `pk_droga_krawedz`, `pk_droga_zakaz` (klucze główne) | tabele sieci drogowej | `id_wezla`; `id_drogi`, `czesc`; `id_relacji`, `droga_od`, `droga_do` |
+| `ix_droga_krawedz_wezel_od`, `ix_droga_krawedz_wezel_do` | `spacerownik.droga_krawedz` | `wezel_od`; `wezel_do` – krawędzie przy węźle |
+| `ix_droga_wezel_geom`, `ix_droga_krawedz_geom` (GiST, tworzy import) | tabele sieci drogowej | `geom` |
 
 Wyszukiwanie bez względu na wielkość liter i polskie znaki używa rozszerzeń `pg_trgm` i `unaccent`. `unaccent` jest
 `STABLE`, więc nie nadaje się do indeksu; funkcja `spacerownik.f_unaccent(text)` ze słownikiem wskazanym wprost jest
@@ -405,6 +477,32 @@ WHERE round(w.wysokosc_m, 2) > round(s.maks_wysokosc_zabudowy, 2)
 ORDER BY w.wysokosc_m - s.maks_wysokosc_zabudowy DESC;
 ```
 
+Sieć drogowa: długość dróg według klasy, z udziałem jednokierunkowych i zamkniętych dla samochodów:
+
+```sql
+SELECT klasa, round(sum(dlugosc_m) / 1000, 1) AS km,
+       count(*) FILTER (WHERE NOT (przod AND tyl)) AS jednokierunkowe,
+       count(*) FILTER (WHERE NOT przejazd) AS bez_przejazdu
+FROM spacerownik.droga_krawedz
+GROUP BY klasa
+ORDER BY km DESC;
+```
+
+Zakazy skrętu na skrzyżowaniu najbliższym punktowi (EPSG:2180), z nazwami dróg:
+
+```sql
+WITH w AS (
+    SELECT id_wezla FROM spacerownik.droga_wezel
+    ORDER BY geom <-> ST_SetSRID(ST_MakePoint(508000, 327000), 2180)
+    LIMIT 1
+)
+SELECT z.id_relacji, z.rodzaj,
+       (SELECT nazwa FROM spacerownik.droga_krawedz WHERE id_drogi = z.droga_od LIMIT 1) AS z_drogi,
+       (SELECT nazwa FROM spacerownik.droga_krawedz WHERE id_drogi = z.droga_do LIMIT 1) AS na_droge
+FROM spacerownik.droga_zakaz z
+JOIN w ON z.via_wezel = w.id_wezla;
+```
+
 ## 6. Zapis importu
 
 Importer (`spacerownik.db.bulk`) zapisuje wiersze przez `COPY`, strumieniowo z mapperów, z geometrią jako EWKB
@@ -423,6 +521,12 @@ Import LoD1 zastępuje `spacerownik.budynek_lod1` tym samym cyklem co warstwa WF
 (`spacerownik.budynek_wysokosc`) są przeliczane w osobnej transakcji: `TRUNCATE`, wstawienie dopasowań do brył,
 wstawienie wysokości domyślnych dla pozostałych budynków i `ANALYZE`. Przeliczenie działa po każdym imporcie
 budynków WFS i LoD1, więc wysokości nie rozjeżdżają się z obrysami.
+
+Import dróg OSM (`spacerownik.db.bulk.replace_road_network`) zastępuje wszystkie trzy tabele sieci drogowej
+w jednej transakcji: `TRUNCATE` węzłów, krawędzi i zakazów, `COPY` każdej tabeli, indeksy GiST geometrii węzłów
+i krawędzi oraz `ANALYZE`. Sieć w bazie jest więc zawsze spójna – węzły, krawędzie i zakazy z jednego pliku.
+Aplikacja trzyma graf tras w pamięci i porównuje przy każdym wyznaczaniu trasy sygnaturę sieci (liczbę krawędzi,
+sumę ich identyfikatorów i liczbę zakazów); po imporcie wczytuje graf od nowa.
 
 Bazę bez wierszy w `dzialka`, `budynek`, `spacerownik.adres_punkt` i `akt_planowania` uznaje się za pustą: tylko
 taką może zasilić sama aplikacja ([inicjalne zasilenie](import.md#7-inicjalne-zasilenie-z-aplikacji)).
