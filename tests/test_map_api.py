@@ -413,6 +413,16 @@ def test_data_status_reports_lod1_and_heights(client, calls):
     assert (body["budynki_lod1"], body["wysokosci_lod1"], body["wysokosci_domyslne"]) == (4, 2, 1)
 
 
+def test_data_status_reports_road_network_without_affecting_empty(client, calls):
+    calls.result = DataStatus(0, 0, 0, 0, 0, 0, 0, None, None, drogi_krawedzie=15076, drogi_zakazy=390)
+
+    body = client().get("/api/data/status").json()
+
+    assert (body["drogi_krawedzie"], body["drogi_zakazy"]) == (15076, 390)
+    # Same drogi nie zmieniają oceny pustej bazy (zasilenie WFS nadal potrzebne)
+    assert body["empty"] is True
+
+
 def _compliance_parts() -> list[ZoneCompliance]:
     height = Indicator(Parameter.WYSOKOSC, 10.0, 5.2, ComplianceStatus.ZGODNY)
     coverage = Indicator(Parameter.UDZIAL_ZABUDOWY, 30.0, 31.5, ComplianceStatus.PRZEKROCZONY)

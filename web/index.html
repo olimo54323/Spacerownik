@@ -20,13 +20,15 @@
             title="Ustawienia">⚙ Ustawienia</button>
   </header>
 
-  <!-- Okno ustawień (dialog modalny): zakładki Ogólne, Ruch (spacer) i Kolorystyka; wiersze ruchu buduje app.js -->
+  <!-- Okno ustawień (dialog modalny): zakładki Ogólne, Ruch (spacer), Kolorystyka i Dane; wiersze ruchu, kolorów
+       i zbiorów danych buduje app.js -->
   <dialog id="settings" class="settings" aria-labelledby="settings-title">
     <h2 id="settings-title">Ustawienia</h2>
     <div class="tabs" role="tablist">
       <button type="button" role="tab" data-tab="ogolne">Ogólne</button>
       <button type="button" role="tab" data-tab="ruch">Ruch</button>
       <button type="button" role="tab" data-tab="kolorystyka">Kolorystyka</button>
+      <button type="button" role="tab" data-tab="dane">Dane</button>
     </div>
     <section data-panel="ogolne" role="tabpanel">
       <label class="switch">
@@ -58,6 +60,14 @@
         zmieniają się razem z mapą). Kolory stref planu wynikają z legendy symboli.</p>
       <div id="settings-colors" class="settings-group"></div>
       <p class="settings-actions"><button id="colors-reset" type="button">Przywróć domyślne</button></p>
+    </section>
+    <section data-panel="dane" role="tabpanel" hidden>
+      <p class="muted">Zbiory w bazie danych. Z pliku można zaimportować tylko zbiór, którego w bazie jeszcze nie ma
+        (dane nie są nadpisywane). Warstwy WFS pobiera zasilenie pustej bazy (przycisk na banerze).</p>
+      <table id="data-sets" class="data-sets">
+        <thead><tr><th scope="col">Zbiór</th><th scope="col">W bazie</th><th scope="col">Import</th></tr></thead>
+        <tbody></tbody>
+      </table>
     </section>
     <p class="settings-actions settings-footer"><button id="settings-close" type="button">Zamknij</button></p>
   </dialog>

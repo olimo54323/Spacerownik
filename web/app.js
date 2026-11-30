@@ -15,6 +15,7 @@ const API = {
   dataStatus: "/api/data/status",
   importInitial: "/api/import/initial",
   importStatus: "/api/import/status",
+  importFile: "/api/import/file",
   tiles: "/api/tiles",
 };
 
@@ -27,6 +28,19 @@ const IMPORT_POLL_MS = 2000;
 // Krok zasilenia z wysokościami budynków (HEIGHTS_STEP w spacerownik.importers.initial): jego wiersze to wysokości
 // budynków już policzonych w kroku warstw, więc baner podaje je osobno, a nie w liczbie obiektów
 const HEIGHTS_STEP = "wysokości budynków";
+// Rodzaj przebiegu zasilenia pustej bazy (INITIAL_KIND w spacerownik.importers.initial); inne to zbiory z pliku
+const INITIAL_KIND = "initial";
+// Zbiory w zakładce Dane: pole liczby w /api/data/status, a dla zbiorów z pliku rodzaj w PUT /api/import/file/{zbior}
+// (FileDataset w spacerownik.importers.initial) i dozwolone rozszerzenia
+const DATA_SETS = [
+  { label: "Działki (WFS EGiB)", count: "dzialki" },
+  { label: "Budynki (WFS EGiB)", count: "budynki" },
+  { label: "Punkty adresowe (WFS EMUiA)", count: "adresy" },
+  { label: "Plan ogólny (plik GML)", count: "akty", file: "plan", accept: ".gml" },
+  { label: "Bryły LoD1 (paczka ZIP albo GML)", count: "budynki_lod1", file: "citygml", accept: ".zip,.gml" },
+  { label: "Drogi OSM (JSON z Overpass)", count: "drogi_krawedzie", file: "osm", accept: ".json" },
+];
+const FILE_DATASET_TITLES = { plan: "plan ogólny", citygml: "bryły LoD1", osm: "drogi OSM" };
 
 // Poziom minimalny warstwy jak w spacerownik.queries.tiles – poniżej API zwraca pusty kafelek
 const TILE_LAYERS = { strefy: 10, regulacje: 12, dzialki: 14, budynki: 14 };
@@ -1183,6 +1197,8 @@ function selectSettingsTab(name) {
   for (const tab of tabs) tab.setAttribute("aria-selected", String(tab.dataset.tab === current));
   for (const panel of document.querySelectorAll("#settings [data-panel]")) panel.hidden = panel.dataset.panel !== current;
   localStorage.setItem(SETTINGS_TAB_KEY, current);
+  // Stan danych czytany przy pokazaniu zakładki, a nie przy starcie strony
+  refreshDataTab();
 }
 
 /** Wiersz ustawienia: etykieta, suwak i pole liczbowe (zsynchronizowane) oraz jednostka. */
@@ -1256,7 +1272,10 @@ function setupSettings() {
     renderColorSettings();
   });
   selectSettingsTab(localStorage.getItem(SETTINGS_TAB_KEY));
-  $("settings-open").addEventListener("click", () => dialog.showModal());
+  $("settings-open").addEventListener("click", () => {
+    dialog.showModal();
+    refreshDataTab();
+  });
   $("settings-close").addEventListener("click", () => dialog.close());
   // Kliknięcie w przyciemnione tło trafia w sam element dialog, a nie w jego zawartość
   dialog.addEventListener("click", (event) => {
@@ -2049,9 +2068,28 @@ function showBanner(text, { action = false, disabled = false, research = false }
 
 const hideBanner = () => ($("banner").hidden = true);
 
+/** Czy przebieg to import jednego zbioru z pliku (zakładka Dane), a nie zasilenie pustej bazy. */
+const isFileImport = (state) => Boolean(state.kind) && state.kind !== INITIAL_KIND;
+
 function importProgress(state) {
   const pages = state.pages_total ? ` (strona ${state.pages_done ?? 0} z ${state.pages_total})` : "";
-  return `Zasilanie bazy: ${state.step ?? "przygotowanie"}${pages}…`;
+  const what = isFileImport(state) ? "Import z pliku" : "Zasilanie bazy";
+  return `${what}: ${state.step ?? "przygotowanie"}${pages}…`;
+}
+
+/** Podsumowanie zakończonego przebiegu; wysokości budynków osobno, bo to nie nowe obiekty. */
+function importDoneText(state) {
+  const total = (results) => results.reduce((sum, result) => sum + result.saved, 0);
+  const objects = total(state.results.filter((result) => result.name !== HEIGHTS_STEP));
+  const heights = state.results.filter((result) => result.name === HEIGHTS_STEP);
+  const heightsText = heights.length ? `, wysokości ${number(total(heights))} budynków` : "";
+  // Uwagi przebiegu, np. drogi OSM pominięte przy przeciążonym serwerze Overpass
+  const note = state.message ? ` ${state.message}` : "";
+  if (isFileImport(state)) {
+    const title = FILE_DATASET_TITLES[state.kind] ?? state.kind;
+    return `Zaimportowano ${title}: ${number(objects)} obiektów${heightsText}.${note}`;
+  }
+  return `Baza zasilona: ${number(objects)} obiektów${heightsText}.${note}`;
 }
 
 async function pollImport() {
@@ -2066,15 +2104,20 @@ async function pollImport() {
     showBanner(importProgress(state));
     setTimeout(pollImport, IMPORT_POLL_MS);
   } else if (state.status === "done") {
-    const total = (results) => results.reduce((sum, result) => sum + result.saved, 0);
-    const objects = total(state.results.filter((result) => result.name !== HEIGHTS_STEP));
-    const heights = state.results.filter((result) => result.name === HEIGHTS_STEP);
-    const heightsText = heights.length ? `, wysokości ${number(total(heights))} budynków` : "";
-    showBanner(`Baza zasilona: ${number(objects)} obiektów${heightsText}.`);
+    showBanner(importDoneText(state));
     reloadTiles();
-    setTimeout(hideBanner, 8000);
+    refreshDataTab();
+    // Komunikat z uwagą (np. pominięte drogi) zostaje, aż użytkownik go przeczyta
+    if (!state.message) setTimeout(hideBanner, 8000);
+  } else if (state.status === "failed" && isFileImport(state)) {
+    showBanner(`Import z pliku nie powiódł się: ${state.message ?? "nieznany błąd"}`);
+    refreshDataTab();
   } else if (state.status === "failed") {
     showBanner(`Zasilenie nie powiodło się: ${state.message ?? "nieznany błąd"}`, { action: true });
+  } else if (state.status === "skipped" && isFileImport(state)) {
+    // Zbiór zdążył trafić do bazy innym sposobem: komunikat mówi, że nic nie zmieniono
+    showBanner(state.message ?? "Import pominięty.");
+    refreshDataTab();
   } else {
     // idle albo skipped: nic nie trwa – sprawdzamy, czy baza nadal jest pusta
     await checkData();
@@ -2093,6 +2136,73 @@ async function startImport() {
     }
   }
   pollImport();
+}
+
+// --- zakładka Dane: zbiory w bazie i import z pliku ---
+
+/** Odświeża zakładkę Dane, gdy jest widoczna (okno ustawień otwarte na tej zakładce). */
+function refreshDataTab() {
+  if ($("settings").open && localStorage.getItem(SETTINGS_TAB_KEY) === "dane") renderDataSets();
+}
+
+async function renderDataSets() {
+  const body = $("data-sets").tBodies[0];
+  let status;
+  try {
+    status = await api(API.dataStatus);
+  } catch (error) {
+    body.replaceChildren(el("tr", {}, el("td", { colspan: 3 }, `Nie udało się odczytać stanu danych: ${error.message}`)));
+    return;
+  }
+  body.replaceChildren(...DATA_SETS.map((set) => dataSetRow(set, status[set.count] ?? 0)));
+}
+
+/** Wiersz zbioru: liczba w bazie, a przy pustym zbiorze z pliku – wybór pliku i przycisk importu. */
+function dataSetRow(set, count) {
+  const cells = [el("td", {}, set.label), el("td", { class: "count" }, number(count))];
+  if (!set.file || count > 0) {
+    const note = count > 0 ? "w bazie" : "zasilenie pustej bazy";
+    return el("tr", {}, ...cells, el("td", { class: "muted" }, note));
+  }
+  const input = el("input", { type: "file", accept: set.accept, "aria-label": `Plik: ${set.label}` });
+  const button = el("button", { type: "button", disabled: true }, "Importuj");
+  input.addEventListener("change", () => (button.disabled = input.files.length === 0));
+  button.addEventListener("click", () => uploadDataset(set.file, input.files[0], button));
+  return el("tr", {}, ...cells, el("td", { class: "upload" }, input, button));
+}
+
+/** Wysyła plik jako surowe ciało PUT (XMLHttpRequest, żeby pokazać postęp wysyłania), potem śledzi import. */
+function uploadDataset(kind, file, button) {
+  button.disabled = true;
+  const url = new URL(`${API.importFile}/${kind}`, window.location.origin);
+  url.searchParams.set("nazwa", file.name);
+  const request = new XMLHttpRequest();
+  const failed = (detail) => {
+    showBanner(`Nie udało się zaimportować pliku ${file.name}: ${detail}`);
+    button.disabled = false;
+  };
+  request.upload.addEventListener("progress", (event) => {
+    if (!event.lengthComputable) return;
+    showBanner(`Wysyłanie pliku ${file.name}: ${Math.round((event.loaded / event.total) * 100)}%…`);
+  });
+  request.addEventListener("load", () => {
+    if (request.status === 202) {
+      pollImport();
+      return;
+    }
+    let detail = `błąd ${request.status}`;
+    try {
+      const body = JSON.parse(request.responseText);
+      if (typeof body.detail === "string") detail = body.detail;
+    } catch {
+      // treść bez JSON – zostaje sam kod
+    }
+    failed(detail);
+  });
+  request.addEventListener("error", () => failed("brak połączenia z serwerem"));
+  request.open("PUT", url);
+  showBanner(`Wysyłanie pliku ${file.name}…`);
+  request.send(file);
 }
 
 async function checkData() {

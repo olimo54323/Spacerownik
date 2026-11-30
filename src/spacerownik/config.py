@@ -41,6 +41,9 @@ class Settings(BaseSettings):
     citygml_dir: Path = Field(default=Path("data/citygml"), validation_alias="SPACEROWNIK_CITYGML_DIR")
     # Katalog pliku dróg OSM (pobieranego przy zasileniu, gdy go brak, albo zapisanego z Overpass Turbo)
     osm_dir: Path = Field(default=Path("data/osm"), validation_alias="SPACEROWNIK_OSM_DIR")
+    # Pliki planu wgrane w przeglądarce (zakładka Dane) i największy rozmiar wgrywanego pliku w MB
+    upload_dir: Path = Field(default=Path("data/upload"), validation_alias="SPACEROWNIK_UPLOAD_DIR")
+    upload_max_mb: int = Field(default=512, gt=0, validation_alias="SPACEROWNIK_UPLOAD_MAX_MB")
     # Interfejs mapy (index.html, app.js, MapLibre w vendor/) serwowany pod "/"; brak katalogu – samo API
     web_dir: Path = Field(default=Path("web"), validation_alias="SPACEROWNIK_WEB_DIR")
 

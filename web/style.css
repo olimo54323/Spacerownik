@@ -390,6 +390,15 @@ body.dark .maplibregl-ctrl-attrib-button { filter: invert(1); }
 .settings .theme-choice { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 10px 0 0; padding: 6px 10px; border: 1px solid var(--line); border-radius: 4px; }
 .settings .theme-choice legend { padding: 0 4px; color: var(--muted); }
 .settings-footer { justify-content: flex-end; border-top: 1px solid var(--line); padding-top: 8px; }
+/* Zakładka Dane: zbiory w bazie, przy pustym zbiorze z pliku wybór pliku i przycisk importu */
+.data-sets { width: 100%; margin-top: 8px; border-collapse: collapse; }
+.data-sets th { text-align: left; font-weight: 600; color: var(--muted); border-bottom: 1px solid var(--line); padding: 4px 6px 4px 0; }
+.data-sets td { vertical-align: top; border-bottom: 1px solid var(--line); padding: 5px 6px 5px 0; }
+.data-sets .count { text-align: right; white-space: nowrap; }
+.data-sets .upload { display: grid; gap: 4px; }
+.data-sets .upload input[type="file"] { max-width: 150px; font: inherit; font-size: 12px; color: var(--ink); }
+.data-sets .upload button { justify-self: start; font: inherit; padding: 2px 10px; border: 1px solid var(--muted); border-radius: 4px; background: var(--bg); color: var(--ink); cursor: pointer; }
+.data-sets .upload button:disabled { opacity: 0.5; cursor: default; }
 
 /* Informacja o danych badawczych ukryta w ustawieniach ogólnych */
 body.hide-research .banner.research,

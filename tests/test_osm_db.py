@@ -6,9 +6,11 @@ import psycopg
 import pytest
 
 from spacerownik.config import get_settings
+from spacerownik.importers.initial import FileDataset, dataset_is_empty
 from spacerownik.importers.load import load_osm_roads
 from spacerownik.importers.osm import OsmError, RoadSummary
 from spacerownik.importers.sources import OsmSource
+from spacerownik.queries.status import data_status
 
 pytestmark = pytest.mark.db
 
@@ -82,6 +84,15 @@ def test_turn_restrictions_are_saved_with_via_node_or_ways(connection):
     ).fetchall()
 
     assert rows == [(201, "no_left_turn", 101, 2, None, 102), (203, "no_u_turn", 102, None, [105], 106)]
+
+
+def test_data_status_and_dataset_check_see_road_network(connection):
+    load_osm_roads(connection, SAMPLE, SOURCE)
+
+    status = data_status(connection)
+
+    assert (status.drogi_krawedzie, status.drogi_zakazy) == (10, 6)
+    assert not dataset_is_empty(connection, FileDataset.OSM)
 
 
 def test_invalid_file_fails_before_changing_network(connection, tmp_path):

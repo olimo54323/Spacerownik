@@ -1,6 +1,7 @@
 """Aplikacja FastAPI Spacerownika – obiekt `app` uruchamiany przez uvicorn."""
 
 import mimetypes
+import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import datetime
@@ -8,7 +9,8 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 import psycopg
-from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from psycopg_pool import ConnectionPool, PoolTimeout
@@ -21,12 +23,15 @@ from spacerownik.config import Settings, get_settings
 from spacerownik.db.pool import create_pool
 from spacerownik.importers.initial import (
     NOT_EMPTY_MESSAGE,
+    FileDataset,
     ImportStatus,
     InitialImportConfig,
     InitialImportRunner,
     InitialImportSnapshot,
+    dataset_is_empty,
     is_database_empty,
 )
+from spacerownik.importers.sources import SourcesError
 
 # Ile sekund /api/health czeka na wolne połączenie z bazą, zanim zgłosi jej niedostępność
 HEALTH_DB_TIMEOUT_S = DB_TIMEOUT_S
@@ -43,6 +48,8 @@ def create_initial_import(settings: Settings) -> InitialImportRunner:
         plan_dane_badawcze=settings.plan_dane_badawcze,
         citygml_dir=settings.citygml_dir,
         osm_dir=settings.osm_dir,
+        upload_dir=settings.upload_dir,
+        upload_max_bytes=settings.upload_max_mb * 1024 * 1024,
     )
     return InitialImportRunner(config, connect=lambda: psycopg.connect(settings.conninfo, autocommit=True))
 
@@ -125,6 +132,8 @@ class ImportStatusResponse(BaseModel):
     """Stan inicjalnego zasilenia bazy."""
 
     status: ImportStatus
+    # "initial" (zasilenie pustej bazy) albo zbiór importowany z pliku (plan, citygml, osm); None przed przebiegiem
+    kind: str | None = None
     # Bieżący krok, np. "pobieranie powiat-2464/dzialki"; None poza przebiegiem
     step: str | None = None
     pages_done: int | None = None
@@ -181,8 +190,86 @@ def start_initial_import(
 def initial_import_status(
     runner: Annotated[InitialImportRunner, Depends(get_initial_import)],
 ) -> ImportStatusResponse:
-    """Stan zasilenia: `idle` (nie uruchamiano), `running` z bieżącym krokiem i postępem stron, `done` z wynikami
-    warstw, `skipped` (baza miała dane) albo `failed` z komunikatem błędu."""
+    """Stan zasilenia albo importu zbioru z pliku (`kind`): `idle` (nie uruchamiano), `running` z bieżącym krokiem
+    i postępem stron, `done` z wynikami warstw, `skipped` (dane już były) albo `failed` z komunikatem błędu."""
+    return _status_response(runner.state.snapshot())
+
+
+# Nazwa wgrywanego pliku: bez ścieżki, z bezpiecznych znaków, z rozszerzeniem
+UPLOAD_FILE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._()-]{0,150}\.[A-Za-z0-9]{1,8}$")
+
+
+def _dataset_is_empty(pool: ConnectionPool, dataset: FileDataset) -> bool:
+    with pool.connection(timeout=HEALTH_DB_TIMEOUT_S) as conn:
+        return dataset_is_empty(conn, dataset)
+
+
+@app.put(
+    "/api/import/file/{zbior}",
+    status_code=202,
+    response_model=ImportStatusResponse,
+    summary="Import zbioru z pliku",
+    tags=["import"],
+    responses={
+        404: {"description": "Nieznany zbiór"},
+        409: {"description": "Zbiór ma już dane w bazie albo trwa inny import"},
+        413: {"description": "Plik większy niż limit (SPACEROWNIK_UPLOAD_MAX_MB)"},
+        422: {"description": "Zła nazwa albo rozszerzenie pliku"},
+        503: {"description": "Baza danych nie odpowiada"},
+    },
+)
+async def import_file(
+    zbior: str,
+    nazwa: Annotated[str, Query(description="Nazwa pliku z rozszerzeniem, np. 2464.zip")],
+    request: Request,
+    pool: Annotated[ConnectionPool, Depends(get_pool)],
+    runner: Annotated[InitialImportRunner, Depends(get_initial_import)],
+) -> ImportStatusResponse:
+    """Zapisuje plik z ciała żądania (surowe bajty, bez multipart) i startuje w tle jego import: `plan` (GML planu
+    ogólnego), `citygml` (paczka ZIP albo arkusz GML LoD1) albo `osm` (JSON Overpass, np. eksport raw OSM data
+    z Overpass Turbo). Działa tylko do zbioru, którego nie ma jeszcze w bazie; postęp: `GET /api/import/status`."""
+    try:
+        dataset = FileDataset(zbior)
+    except ValueError:
+        raise HTTPException(status_code=404, detail=f"Nieznany zbiór {zbior}.") from None
+    if not UPLOAD_FILE_NAME.match(nazwa) or not nazwa.lower().endswith(dataset.extensions):
+        allowed = ", ".join(dataset.extensions)
+        raise HTTPException(status_code=422, detail=f"Zła nazwa pliku {nazwa!r}; dozwolone rozszerzenia: {allowed}.")
+    limit = runner.config.upload_max_bytes
+    length = request.headers.get("content-length", "")
+    if length.isdigit() and int(length) > limit:
+        raise HTTPException(status_code=413, detail=f"Plik większy niż {limit // (1024 * 1024)} MB.")
+    if runner.state.snapshot().status is ImportStatus.RUNNING:
+        raise HTTPException(status_code=409, detail="Import albo zasilenie bazy już trwa.")
+    try:
+        empty = await run_in_threadpool(_dataset_is_empty, pool, dataset)
+    except PoolTimeout, psycopg.Error:
+        raise HTTPException(status_code=503, detail="Baza danych nie odpowiada.") from None
+    if not empty:
+        raise HTTPException(status_code=409, detail=f"Zbiór {dataset.title} ma już dane w bazie.")
+    try:
+        path = runner.file_target(dataset, nazwa)
+    except SourcesError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from None
+
+    # Plik tymczasowy obok docelowego: przerwane wysyłanie albo za duży plik nie zostawia niepełnych danych
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_name(path.name + ".upload")
+    size = 0
+    try:
+        with temp.open("wb") as file:
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > limit:
+                    raise HTTPException(status_code=413, detail=f"Plik większy niż {limit // (1024 * 1024)} MB.")
+                file.write(chunk)
+        if size == 0:
+            raise HTTPException(status_code=422, detail="Pusty plik.")
+        temp.replace(path)
+    finally:
+        temp.unlink(missing_ok=True)
+    if not runner.start_file(dataset, path):
+        raise HTTPException(status_code=409, detail="Import albo zasilenie bazy już trwa.")
     return _status_response(runner.state.snapshot())
 
 

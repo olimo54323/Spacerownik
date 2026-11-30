@@ -18,6 +18,7 @@ from spacerownik.importers.crs import AxisOrder
 from spacerownik.importers.initial import (
     HEIGHTS_STEP,
     NOT_EMPTY_MESSAGE,
+    FileDataset,
     ImportStatus,
     InitialImportConfig,
     InitialImportRunner,
@@ -313,6 +314,94 @@ def test_busy_overpass_does_not_stop_initial_import(config, monkeypatch, tmp_pat
     assert snapshot.message.startswith("Drogi OSM pominięte – nie udało się ich pobrać (")
     assert "spacerownik-import osm-download" in snapshot.message
     assert list((tmp_path / "osm").iterdir()) == []
+
+
+# --- import jednego zbioru z pliku (zakładka Dane) ---
+
+
+def _file_config(config: InitialImportConfig, tmp_path: Path, extra: str = "") -> InitialImportConfig:
+    """Konfiguracja z sekcjami [citygml] i [osm] w pliku źródeł; katalogi zbiorów w tmp_path."""
+    sources = tmp_path / "sources_file.toml"
+    sources.write_text(SOURCES + '\n[citygml]\naxis_order = "east_north"\n' + extra, encoding="utf-8")
+    return InitialImportConfig(
+        sources,
+        config.cache_dir,
+        citygml_dir=tmp_path / "citygml",
+        osm_dir=tmp_path / "osm",
+        upload_dir=tmp_path / "upload",
+    )
+
+
+def _run_file(runner: InitialImportRunner, dataset: FileDataset, path: Path):
+    assert runner.start_file(dataset, path)
+    runner.join(timeout=10)
+    return runner.state.snapshot()
+
+
+@pytest.mark.parametrize(
+    ("dataset", "path", "steps", "result"),
+    [
+        (FileDataset.PLAN, PLAN, ["plan"], "plan plan_ogolny.gml"),
+        # Nowe bryły: wysokości budynków liczone od nowa
+        (FileDataset.CITYGML, CITYGML_SHEET, ["citygml", "wysokosci"], "citygml citygml_lod1.gml"),
+        (FileDataset.OSM, OSM_SAMPLE, ["osm"], "osm osm_drogi.json"),
+    ],
+)
+def test_file_import_of_empty_dataset(config, monkeypatch, tmp_path, dataset, path, steps, result):
+    database = FakeDatabase(monkeypatch)
+    checked = []
+    monkeypatch.setattr(initial, "dataset_is_empty", lambda conn, name: checked.append(name) or True)
+
+    snapshot = _run_file(InitialImportRunner(_file_config(config, tmp_path, OSM_SECTION), _connect), dataset, path)
+
+    assert snapshot.status is ImportStatus.DONE, snapshot.message
+    assert snapshot.kind == dataset.value
+    assert database.steps == steps
+    assert snapshot.results[0].name == result
+    # Tylko ten zbiór: bez warstw WFS i bez sprawdzania pustej bazy
+    assert (database.loaded, checked, database.unlocked) == ([], [dataset], 1)
+
+
+def test_file_import_into_dataset_with_data_is_skipped(config, monkeypatch, tmp_path):
+    database = FakeDatabase(monkeypatch)
+    monkeypatch.setattr(initial, "dataset_is_empty", lambda conn, name: False)
+
+    snapshot = _run_file(InitialImportRunner(_file_config(config, tmp_path), _connect), FileDataset.PLAN, PLAN)
+
+    assert snapshot.status is ImportStatus.SKIPPED
+    assert snapshot.message == "Zbiór plan ogólny ma już dane w bazie; import z pliku działa tylko do pustego zbioru."
+    assert (database.steps, database.unlocked) == ([], 1)
+
+
+def test_file_import_requires_section_in_sources_and_existing_file(config, tmp_path):
+    def connect():
+        pytest.fail("Import nie powinien łączyć się z bazą.")
+
+    file_config = _file_config(config, tmp_path)
+
+    without_osm = _run_file(InitialImportRunner(file_config, connect), FileDataset.OSM, OSM_SAMPLE)
+    missing = _run_file(InitialImportRunner(file_config, connect), FileDataset.PLAN, tmp_path / "brak.gml")
+
+    assert without_osm.status is ImportStatus.FAILED
+    assert without_osm.message.startswith("Brak sekcji [osm] w pliku ")
+    assert (missing.status, missing.message) == (ImportStatus.FAILED, f"Brak pliku: {tmp_path / 'brak.gml'}")
+
+
+def test_file_targets_of_datasets(config, tmp_path):
+    runner = InitialImportRunner(_file_config(config, tmp_path, OSM_SECTION), _connect)
+
+    # Drogi pod nazwą z sources.toml, jak plik z osm-download, niezależnie od nazwy wgranego pliku
+    assert runner.file_target(FileDataset.OSM, "export.json") == tmp_path / "osm" / "drogi.json"
+    assert runner.file_target(FileDataset.CITYGML, "2464.zip") == tmp_path / "citygml" / "2464.zip"
+    assert runner.file_target(FileDataset.PLAN, "plan.gml") == tmp_path / "upload" / "plan.gml"
+
+
+def test_file_import_is_refused_while_initial_import_runs(config):
+    runner = InitialImportRunner(config, _connect)
+    runner.state.begin()
+
+    assert not runner.start_file(FileDataset.PLAN, PLAN)
+    assert runner.state.snapshot().kind == "initial"
 
 
 def test_database_with_data_is_skipped_without_changes(config, monkeypatch):

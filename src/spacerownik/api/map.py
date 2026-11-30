@@ -232,6 +232,9 @@ class DataStatusResponse(_FromQuery):
     budynki_lod1: int
     wysokosci_lod1: int
     wysokosci_domyslne: int
+    # Sieć drogowa OSM: krawędzie i zakazy skrętu
+    drogi_krawedzie: int
+    drogi_zakazy: int
     # Pusta baza: interfejs proponuje inicjalne zasilenie (POST /api/import/initial)
     empty: bool
 

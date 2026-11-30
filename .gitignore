@@ -36,6 +36,8 @@ data/e2e/
 data/citygml/
 # Drogi OpenStreetMap (spacerownik-import osm-download albo eksport z Overpass Turbo; licencja ODbL)
 data/osm/
+# Pliki wgrane w przeglądarce (ustawienia, zakładka Dane)
+data/upload/
 
 # Dokumentacja zbudowana przez Zensical i OpenAPI eksportowane w workflow Dokumentacja
 site/

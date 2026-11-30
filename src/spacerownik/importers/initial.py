@@ -8,6 +8,9 @@ poleceń: `download_layer` (tylko dla warstw bez kompletnego cache), `load_wfs_l
 paczki i arkuszy w katalogu), `load_citygml`, `refresh_building_heights`, `download_roads` (tylko bez pliku dróg),
 `load_osm_roads` i `load_plan`. Nieudane pobranie dróg (przeciążony serwer Overpass) nie przerywa zasilenia:
 pozostałe dane trafiają do bazy, a komunikat stanu mówi, jak dograć drogi później.
+
+Ten sam mechanizm (wątek, blokada, stan) importuje jeden zbiór z pliku wgranego w przeglądarce (`start_file`): plan
+ogólny, bryły LoD1 albo drogi OSM, tylko gdy tego zbioru nie ma jeszcze w bazie.
 """
 
 import asyncio
@@ -36,7 +39,16 @@ from spacerownik.importers.citygml import (
 from spacerownik.importers.load import load_citygml, load_osm_roads, load_plan, load_wfs_layer
 from spacerownik.importers.osm import DEFAULT_OSM_DIR, OsmError, download_roads, roads_path
 from spacerownik.importers.report import ImportReport
-from spacerownik.importers.sources import CityGmlSource, OsmSource, SourcesError, WfsLayer, WfsSource, load_sources
+from spacerownik.importers.sources import (
+    CityGmlSource,
+    OsmSource,
+    PlanSource,
+    Sources,
+    SourcesError,
+    WfsLayer,
+    WfsSource,
+    load_sources,
+)
 from spacerownik.importers.wfs import WfsClient, create_http_client
 from spacerownik.importers.wfs_cache import WfsCache, download_layer
 
@@ -64,6 +76,42 @@ OSM_SKIPPED_MESSAGE = (
     "Drogi OSM pominięte – nie udało się ich pobrać ({error}). Później: spacerownik-import osm-download "
     "i spacerownik-import osm albo plik z Overpass Turbo w {path}."
 )
+# Rodzaj przebiegu w stanie: zasilenie pustej bazy albo import jednego zbioru z pliku (wartość FileDataset)
+INITIAL_KIND = "initial"
+# Katalog plików planu wgranych z przeglądarki (zakładka Dane)
+DEFAULT_UPLOAD_DIR = Path("data/upload")
+DEFAULT_UPLOAD_MAX_BYTES = 512 * 1024 * 1024
+
+
+class FileDataset(StrEnum):
+    """Zbiór, który można zaimportować z pliku wgranego w przeglądarce, gdy w bazie go jeszcze nie ma."""
+
+    PLAN = "plan"
+    CITYGML = "citygml"
+    OSM = "osm"
+
+    @property
+    def title(self) -> str:
+        return _DATASET_TITLES[self]
+
+    @property
+    def extensions(self) -> tuple[str, ...]:
+        """Dozwolone rozszerzenia pliku (małymi literami)."""
+        return _DATASET_EXTENSIONS[self]
+
+
+_DATASET_TITLES = {FileDataset.PLAN: "plan ogólny", FileDataset.CITYGML: "bryły LoD1", FileDataset.OSM: "drogi OSM"}
+_DATASET_EXTENSIONS = {
+    FileDataset.PLAN: (".gml",),
+    FileDataset.CITYGML: (".zip", ".gml"),
+    FileDataset.OSM: (".json",),
+}
+# Tabela, której wiersze oznaczają zbiór już obecny w bazie
+_DATASET_TABLES = {
+    FileDataset.PLAN: ("public", "akt_planowania"),
+    FileDataset.CITYGML: ("spacerownik", "budynek_lod1"),
+    FileDataset.OSM: ("spacerownik", "droga_krawedz"),
+}
 
 
 class ImportStatus(StrEnum):
@@ -100,6 +148,8 @@ class InitialImportSnapshot:
     """Stan zasilenia w jednej chwili (kopia, bezpieczna do odczytu poza wątkiem importu)."""
 
     status: ImportStatus = ImportStatus.IDLE
+    # "initial" (zasilenie pustej bazy) albo zbiór importowany z pliku (plan, citygml, osm); None przed przebiegiem
+    kind: str | None = None
     step: str | None = None
     pages_done: int | None = None
     pages_total: int | None = None
@@ -120,12 +170,14 @@ class InitialImportState:
         with self._lock:
             return self._snapshot
 
-    def begin(self) -> bool:
+    def begin(self, kind: str = INITIAL_KIND) -> bool:
         """Rozpoczyna nowy przebieg; False, gdy poprzedni jeszcze trwa."""
         with self._lock:
             if self._snapshot.status is ImportStatus.RUNNING:
                 return False
-            self._snapshot = InitialImportSnapshot(status=ImportStatus.RUNNING, started_utc=datetime.now(UTC))
+            self._snapshot = InitialImportSnapshot(
+                status=ImportStatus.RUNNING, kind=kind, started_utc=datetime.now(UTC)
+            )
             return True
 
     def set_step(self, step: str) -> None:
@@ -157,6 +209,15 @@ class InitialImportConfig:
     citygml_dir: Path = DEFAULT_CITYGML_DIR
     # Katalog pliku dróg OSM (data/osm/drogi.json); używany, gdy sources.toml ma sekcję [osm]
     osm_dir: Path = DEFAULT_OSM_DIR
+    # Katalog plików planu wgranych z przeglądarki i największy rozmiar wgrywanego pliku
+    upload_dir: Path = DEFAULT_UPLOAD_DIR
+    upload_max_bytes: int = DEFAULT_UPLOAD_MAX_BYTES
+
+
+def dataset_is_empty(conn: psycopg.Connection, dataset: FileDataset) -> bool:
+    """Czy zbioru nie ma jeszcze w bazie (jego tabela nie ma wierszy)."""
+    query = sql.SQL("SELECT EXISTS (SELECT 1 FROM {})").format(sql.Identifier(*_DATASET_TABLES[dataset]))
+    return not conn.execute(query).fetchone()[0]
 
 
 def is_database_empty(conn: psycopg.Connection) -> bool:
@@ -194,23 +255,39 @@ class InitialImportRunner:
 
     def start(self, *, wait_for_database_s: float = 0.0) -> bool:
         """Startuje zasilenie w tle; False, gdy poprzednie jeszcze trwa."""
-        if not self.state.begin():
-            return False
-        self._thread = threading.Thread(
-            target=self._run, args=(wait_for_database_s,), name="initial-import", daemon=True
-        )
-        self._thread.start()
-        return True
+        return self._start(INITIAL_KIND, lambda: self._import(wait_for_database_s))
+
+    def start_file(self, dataset: FileDataset, path: Path) -> bool:
+        """Startuje w tle import jednego zbioru z pliku (tylko do pustego zbioru); False, gdy trwa inny przebieg."""
+        return self._start(dataset.value, lambda: self._import_file(dataset, path))
+
+    def file_target(self, dataset: FileDataset, name: str) -> Path:
+        """Gdzie zapisać wgrany plik zbioru: drogi pod nazwą z sources.toml (jak plik z osm-download), LoD1 w katalogu
+        paczek, plan w katalogu wgranych plików. `name` to sama nazwa pliku, sprawdzona przez wywołującego."""
+        match dataset:
+            case FileDataset.OSM:
+                source = self._sources_section(load_sources(self.config.sources_path), dataset)
+                return roads_path(source, self.config.osm_dir)
+            case FileDataset.CITYGML:
+                return self.config.citygml_dir / name
+        return self.config.upload_dir / name
 
     def join(self, timeout: float | None = None) -> None:
         """Czeka na koniec przebiegu (testy, zatrzymanie aplikacji)."""
         if self._thread is not None:
             self._thread.join(timeout)
 
-    def _run(self, wait_for_database_s: float) -> None:
+    def _start(self, kind: str, work: Callable[[], None]) -> bool:
+        if not self.state.begin(kind):
+            return False
+        self._thread = threading.Thread(target=self._run, args=(work,), name="initial-import", daemon=True)
+        self._thread.start()
+        return True
+
+    def _run(self, work: Callable[[], None]) -> None:
         self._notes = []
         try:
-            self._import(wait_for_database_s)
+            work()
         except DatabaseNotEmptyError as error:
             logger.info("Zasilenie bazy pominięte: %s", error)
             self.state.finish(ImportStatus.SKIPPED, str(error))
@@ -246,10 +323,7 @@ class InitialImportRunner:
                 if citygml_path is not None:
                     self._import_citygml(conn, sources.citygml, citygml_path)
                 # Także bez LoD1: każdy budynek dostaje wtedy wysokość domyślną (widok 3D ma co pokazać)
-                self.state.set_step(HEIGHTS_STEP)
-                heights = refresh_building_heights(conn)
-                saved = heights.lod1 + heights.domyslna
-                self.state.add_result(StepResult(HEIGHTS_STEP, saved, saved, 0, 0, heights.duration_s))
+                self._refresh_heights(conn)
                 if sources.osm is not None:
                     self._import_osm(conn, sources.osm)
                 if config.plan_file is not None:
@@ -258,6 +332,50 @@ class InitialImportRunner:
                     self.state.add_result(StepResult.from_report(f"plan {config.plan_file.name}", report))
             finally:
                 unlock(conn)
+
+    def _import_file(self, dataset: FileDataset, path: Path) -> None:
+        """Import jednego zbioru z wgranego pliku pod blokadą zasilenia; zbiór z danymi w bazie nie jest zmieniany."""
+        sources = load_sources(self.config.sources_path)
+        source = self._sources_section(sources, dataset)
+        if not path.is_file():
+            raise SourcesError(f"Brak pliku: {path}")
+        with self._connect() as conn:
+            if not try_lock(conn):
+                raise DatabaseNotEmptyError("Import trwa w innym procesie aplikacji.")
+            try:
+                # Pod blokadą: między sprawdzeniem w endpoincie a startem ktoś mógł zaimportować zbiór
+                if not dataset_is_empty(conn, dataset):
+                    raise DatabaseNotEmptyError(
+                        f"Zbiór {dataset.title} ma już dane w bazie; import z pliku działa tylko do pustego zbioru."
+                    )
+                self.state.set_step(f"import {dataset.title} {path.name}")
+                match dataset:
+                    case FileDataset.PLAN:
+                        report = load_plan(conn, path, source.axis_order, self.config.plan_dane_badawcze)
+                        self.state.add_result(StepResult.from_report(f"plan {path.name}", report))
+                    case FileDataset.CITYGML:
+                        report = load_citygml(conn, path, source.axis_order)
+                        self.state.add_result(StepResult.from_report(f"citygml {path.name}", report))
+                        # Nowe bryły: wysokości budynków EGiB liczone od nowa, jak po komendzie citygml
+                        self._refresh_heights(conn)
+                    case FileDataset.OSM:
+                        report, _ = load_osm_roads(conn, path, source)
+                        self.state.add_result(StepResult.from_report(f"osm {path.name}", report))
+            finally:
+                unlock(conn)
+
+    def _sources_section(self, sources: Sources, dataset: FileDataset) -> PlanSource | CityGmlSource | OsmSource:
+        """Sekcja pliku źródeł zbioru (kolejność osi, klasy dróg); jej brak to błąd konfiguracji."""
+        section = {FileDataset.PLAN: sources.plan, FileDataset.CITYGML: sources.citygml, FileDataset.OSM: sources.osm}
+        if section[dataset] is None:
+            raise SourcesError(f"Brak sekcji [{dataset.value}] w pliku {self.config.sources_path}.")
+        return section[dataset]
+
+    def _refresh_heights(self, conn: psycopg.Connection) -> None:
+        self.state.set_step(HEIGHTS_STEP)
+        heights = refresh_building_heights(conn)
+        saved = heights.lod1 + heights.domyslna
+        self.state.add_result(StepResult(HEIGHTS_STEP, saved, saved, 0, 0, heights.duration_s))
 
     def _import_layer(self, conn: psycopg.Connection, cache: WfsCache, source: WfsSource, layer: WfsLayer) -> None:
         name = f"{source.name}/{layer.name}"

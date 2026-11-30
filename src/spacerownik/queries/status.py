@@ -24,6 +24,9 @@ class DataStatus:
     budynki_lod1: int = 0
     wysokosci_lod1: int = 0
     wysokosci_domyslne: int = 0
+    # Sieć drogowa OSM (krawędzie i zakazy skrętu); nie wpływa na `empty`
+    drogi_krawedzie: int = 0
+    drogi_zakazy: int = 0
 
     @property
     def empty(self) -> bool:
@@ -44,6 +47,8 @@ def data_status(conn: psycopg.Connection) -> DataStatus:
             (SELECT count(*) FROM spacerownik.budynek_lod1) AS budynki_lod1,
             (SELECT count(*) FROM spacerownik.budynek_wysokosc WHERE zrodlo = 'lod1') AS wysokosci_lod1,
             (SELECT count(*) FROM spacerownik.budynek_wysokosc WHERE zrodlo = 'domyslna') AS wysokosci_domyslne,
+            (SELECT count(*) FROM spacerownik.droga_krawedz) AS drogi_krawedzie,
+            (SELECT count(*) FROM spacerownik.droga_zakaz) AS drogi_zakazy,
             (SELECT max(pobrano) FROM spacerownik.adres_punkt) AS adresy_pobrano,
             (SELECT bool_or(dane_badawcze) FROM public.akt_planowania) AS plan_dane_badawcze
     """

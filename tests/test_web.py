@@ -287,7 +287,7 @@ def test_settings_dialog_with_tabs_and_storage_are_wired():
     assert 'id="search-open"' in bar and 'id="settings-open"' in bar
     # Zakładki i ich panele w parach
     tabs = re.findall(r'data-tab="(\w+)"', index)
-    assert tabs == ["ogolne", "ruch", "kolorystyka"]
+    assert tabs == ["ogolne", "ruch", "kolorystyka", "dane"]
     assert re.findall(r'data-panel="(\w+)"', index) == tabs
     for key in ("spacerownik.walkSettings", "spacerownik.generalSettings", "spacerownik.settingsTab"):
         assert f'"{key}"' in script, key
@@ -524,3 +524,24 @@ def test_envelope_layer_and_toggle_read_existing_envelope_properties():
         assert name in properties, name
     # Bryła wyciągnięta do limitu wysokości z właściwości obiektu
     assert '"fill-extrusion-height": ["get", "wysokosc_m"]' in script
+
+
+def test_data_tab_lists_status_counts_and_uploads_files_of_known_datasets():
+    from spacerownik.api.app import ImportStatusResponse
+    from spacerownik.importers.initial import INITIAL_KIND, FileDataset
+
+    index = (WEB / "index.html").read_text(encoding="utf-8")
+    script = (WEB / "app.js").read_text(encoding="utf-8")
+
+    assert 'id="data-sets"' in index and '$("data-sets")' in script
+    sets = re.findall(r'\{ label: "[^"]+", count: "(\w+)"(?:, file: "(\w+)", accept: "([^"]+)")? \}', script)
+    # Liczby z pól stanu danych, zbiory z pliku i rozszerzenia jak w API
+    assert {count for count, _, _ in sets} <= set(map_api.DataStatusResponse.model_fields)
+    files = {kind: accept for _, kind, accept in sets if kind}
+    assert files == {dataset.value: ",".join(dataset.extensions) for dataset in FileDataset}
+    assert re.search(r'^const INITIAL_KIND = "(\w+)";', script, flags=re.MULTILINE).group(1) == INITIAL_KIND
+    assert "kind" in ImportStatusResponse.model_fields
+    # Plik jako surowe ciało PUT z nazwą w parametrze; postęp wysyłania i importu na banerze
+    assert 'request.open("PUT", url)' in script and 'url.searchParams.set("nazwa", file.name)' in script
+    assert 'request.upload.addEventListener("progress"' in script
+    assert "Zaimportowano ${title}: ${number(objects)} obiektów${heightsText}.${note}" in script
